@@ -1,34 +1,34 @@
 import { useState, useEffect } from 'react';
 import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
-import POPage from './components/po/page/POPage';
-import OutstandingPoPage from './components/outstanding-po/page/OutstandingPoPage';
-import ProductionLotPage from './components/production-lot/page/ProductionLotPage';
-import ProductionSchedulePage from './components/productionSchedule/page/ProductionSchedulePage';
-import Dashboard from './components/dashboard/Dashboard';
+import POPage from './features/purchase-order/components/page/POPage';
+import OutstandingPoPage from './features/outstanding-po/components/page/OutstandingPoPage';
+import ProductionLotPage from './features/production-lot/components/page/ProductionLotPage';
+import ProductionSchedulePage from './features/production-schedule/components/page/ProductionSchedulePage';
+import Dashboard from './features/dashboard/components/Dashboard';
 
-import EmployeeListPage from './components/master/EmployeeListPage';
-import CustomerUserListPage from './components/master/CustomerUserListPage';
-import ProductListPage from './components/master/ProductListPage';
-import ProductCodeMappingPage from './components/master/product-code-mapping/ProductCodeMappingPage';
-import PriceListPage from './components/master/PriceListPage';
-import SettingPage from './components/master/SettingPage';
-import AccessPermissionPage from './components/master/access-permission/AccessPermissionPage';
+import EmployeeListPage from './features/master-data/components/EmployeeListPage';
+import CustomerUserListPage from './features/master-data/components/CustomerUserListPage';
+import ProductListPage from './features/master-data/components/ProductListPage';
+import ProductCodeMappingPage from './features/product-code-mapping/components/ProductCodeMappingPage';
+import PriceListPage from './features/master-data/components/PriceListPage';
+import SettingPage from './features/upload-settings/components/SettingPage';
+import AccessPermissionPage from './features/access-permission/components/AccessPermissionPage';
 
-import DoPage from './components/do/page/DoPage';
-import SiPage from './components/si/page/SalesInvoicePage';
-import ProfilePage from './components/profile/ProfilePage';
+import DoPage from './features/delivery-order/components/page/DoPage';
+import SiPage from './features/sales-invoice/components/page/SalesInvoicePage';
+import ProfilePage from './features/profile/components/ProfilePage';
 
-import Login from './components/auth/Login';
-import Navbar from './components/navigation/Navbar';
-import GlobalNotificationBanner from './components/navigation/GlobalNotificationBanner';
-import RequirePermission from './components/navigation/RequirePermission';
-import { markAsRead } from './services/notificationApi';
-import { getToken, clearSession, SESSION_EXPIRED_EVENT } from './services/apiClient';
-import { getNavItemsByUser } from './config/navigationConfig';
-import { useLoadPermissions } from './hooks/auth/useLoadPermissions';
+import Login from './features/auth/components/Login';
+import Navbar from './shared/components/navigation/Navbar';
+import GlobalNotificationBanner from './shared/components/navigation/GlobalNotificationBanner';
+import RequirePermission from './shared/components/navigation/RequirePermission';
+import { markAsRead } from './features/notification/api/notificationApi';
+import { getToken, clearSession, SESSION_EXPIRED_EVENT } from './shared/services/apiClient';
+import { getNavItemsByUser } from './shared/config/navigationConfig';
+import { useLoadPermissions } from './features/auth/hooks/useLoadPermissions';
 
-import { ModalProvider } from './context/ModalContext';
-import { PermissionProvider } from './context/PermissionContext';
+import { ModalProvider } from './shared/context/ModalContext';
+import { PermissionProvider } from './shared/context/PermissionContext';
 
 function MainApp() {
   const [user, setUser] = useState(null);
