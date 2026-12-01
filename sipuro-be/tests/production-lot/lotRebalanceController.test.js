@@ -48,25 +48,35 @@ const FP = 'a'.repeat(64);
 test('pratinjau: memakai sipuroDb tanpa transaksi', async () => {
     events = []; calls.length = 0;
     const res = makeRes();
-    await previewAllocationRebalance({ body: { productId: 3 }, user: { id: 1 } }, res);
+    await previewAllocationRebalance({ body: { productId: 3, startDate: '2025-08-01' }, user: { id: 1 } }, res);
     assert.equal(res.code, 200);
-    assert.deepEqual(calls[0], ['preview', { productId: 3 }]);
+    assert.deepEqual(calls[0], ['preview', { productId: 3, startDate: '2025-08-01' }]);
     assert.ok(!events.some((e) => e[0] === 'begin'));
 });
 
 test('pratinjau: productId tidak valid -> 400', async () => {
     const res = makeRes();
-    await previewAllocationRebalance({ body: { productId: 'x' }, user: { id: 1 } }, res);
+    await previewAllocationRebalance({ body: { productId: 'x', startDate: '2025-08-01' }, user: { id: 1 } }, res);
     assert.equal(res.code, 400);
+});
+
+test('pratinjau: tanggal mulai kosong atau tidak valid -> 400 tanpa membaca data', async () => {
+    for (const startDate of [undefined, '', '2025-02-30', '01/08/2025']) {
+        calls.length = 0;
+        const res = makeRes();
+        await previewAllocationRebalance({ body: { productId: 3, startDate }, user: { id: 1 } }, res);
+        assert.equal(res.code, 400);
+        assert.equal(calls.length, 0);
+    }
 });
 
 test('commit: berjalan di transaksi ber-lock dengan pelaku dari token', async () => {
     events = []; calls.length = 0; lockAcquired = 1;
     const res = makeRes();
-    await commitAllocationRebalance({ body: { productId: 3, fingerprint: FP, reason: 'fix hole', userId: 999 }, user: { id: 7 } }, res);
+    await commitAllocationRebalance({ body: { productId: 3, startDate: '2025-08-01', fingerprint: FP, reason: 'fix hole', userId: 999 }, user: { id: 7 } }, res);
     assert.equal(res.code, 200);
     assert.equal(res.body.success, true);
-    assert.deepEqual(calls[0], ['commit', { productId: 3, fingerprint: FP, reason: 'fix hole', userId: 7 }]);
+    assert.deepEqual(calls[0], ['commit', { productId: 3, startDate: '2025-08-01', fingerprint: FP, reason: 'fix hole', userId: 7 }]);
     const kinds = events.map((e) => e[0]);
     assert.ok(kinds.indexOf('begin') < kinds.indexOf('commit'));
     assert.ok(kinds.includes('release'));
@@ -74,9 +84,11 @@ test('commit: berjalan di transaksi ber-lock dengan pelaku dari token', async ()
 
 test('commit: alasan kosong, terlalu panjang, atau sidik jari tidak valid -> 400 tanpa transaksi', async () => {
     for (const body of [
-        { productId: 3, fingerprint: FP, reason: '  ' },
-        { productId: 3, fingerprint: FP, reason: 'x'.repeat(51) },
-        { productId: 3, fingerprint: 'zzz', reason: 'ok' }
+        { productId: 3, startDate: '2025-08-01', fingerprint: FP, reason: '  ' },
+        { productId: 3, startDate: '2025-08-01', fingerprint: FP, reason: 'x'.repeat(51) },
+        { productId: 3, startDate: '2025-08-01', fingerprint: 'zzz', reason: 'ok' },
+        { productId: 3, fingerprint: FP, reason: 'ok' },
+        { productId: 3, startDate: '2025-02-30', fingerprint: FP, reason: 'ok' }
     ]) {
         events = []; calls.length = 0;
         const res = makeRes();
@@ -90,7 +102,7 @@ test('commit: alasan kosong, terlalu panjang, atau sidik jari tidak valid -> 400
 test('commit: lock sibuk -> 409', async () => {
     events = []; calls.length = 0; lockAcquired = 0;
     const res = makeRes();
-    await commitAllocationRebalance({ body: { productId: 3, fingerprint: FP, reason: 'ok' }, user: { id: 7 } }, res);
+    await commitAllocationRebalance({ body: { productId: 3, startDate: '2025-08-01', fingerprint: FP, reason: 'ok' }, user: { id: 7 } }, res);
     assert.equal(res.code, 409);
     assert.equal(calls.length, 0);
     lockAcquired = 1;

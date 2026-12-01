@@ -4,6 +4,7 @@ const { runInLockedTransaction } = require('../../../utils/lockedTransaction');
 const { parseActorId, assertActorExists } = require('../../../utils/actorHelper');
 const {
     parseProductId,
+    parseStartDate,
     parseFingerprint,
     parseReason,
     listRebalanceProducts,
@@ -31,8 +32,10 @@ exports.listAllocationRebalanceProducts = async (req, res) => {
  */
 exports.previewAllocationRebalance = async (req, res) => {
     try {
-        const productId = parseProductId((req.body || {}).productId);
-        const data = await previewRebalance(sipuroDb, { productId });
+        const body = req.body || {};
+        const productId = parseProductId(body.productId);
+        const startDate = parseStartDate(body.startDate);
+        const data = await previewRebalance(sipuroDb, { productId, startDate });
         return res.status(200).json({ success: true, data });
     } catch (error) {
         return sendControllerError(res, error, {
@@ -49,13 +52,14 @@ exports.commitAllocationRebalance = async (req, res) => {
     try {
         const body = req.body || {};
         const productId = parseProductId(body.productId);
+        const startDate = parseStartDate(body.startDate);
         const fingerprint = parseFingerprint(body.fingerprint);
         const reason = parseReason(body.reason);
         const userId = parseActorId(req);
 
         const data = await runInLockedTransaction(sipuroDb, async (connection) => {
             await assertActorExists(connection, userId);
-            return commitRebalance(connection, { productId, fingerprint, reason, userId });
+            return commitRebalance(connection, { productId, startDate, fingerprint, reason, userId });
         });
 
         return res.status(200).json({

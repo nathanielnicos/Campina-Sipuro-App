@@ -7,6 +7,12 @@
  * Tujuan: menutup "lubang" alokasi (mis. baris minus yang terlambat di-upload) dengan menggeser alokasi lot
  * berikutnya maju, sehingga PO terlama terisi lebih dulu dan PO terakhir yang kosong. Total tiap (lot, batch) tidak berubah.
  *
+ * Jangkauan: hanya lot yang selesai pada tanggal mulai (startDate, YYYY-MM-DD) atau sesudahnya yang disusun ulang.
+ * Alokasi lot sebelumnya tidak disentuh, edit manualnya tidak dibatalkan, dan qty-nya tetap mengurangi kapasitas PO
+ * (seperti alokasi Force Closed). Lot dalam jangkauan yang punya penyesuaian qty tingkat lot (lots.adjusted_qty tidak nol,
+ * mis. lot menjadi REWORK) memblokir proses: produksi bersih dari upload tidak memuat penyesuaian itu, sehingga
+ * qty yang sudah dikurangi akan dialokasikan lagi.
+ *
  * Langkah:
  *  1. Edit qty manual (riwayat tanpa upload dan bukan hasil rebalance) dibatalkan dengan record lawan, mis. 500 -> 400
  *     dibatalkan 400 -> 500. Pembatalan harus muat dalam produksi bersih lot/batch dan tidak boleh membuat total lot di
@@ -42,6 +48,7 @@ const num = (v) => Number(v) || 0;
 /**
  * @param {object} input
  * @param {number} input.productId produk yang dipilih pengguna
+ * @param {string} input.startDate batas awal jangkauan (YYYY-MM-DD); lot yang selesai pada/sesudah tanggal ini disusun ulang
  * @param {Array} input.allocations seluruh alokasi dari lot-lot keluarga produk (id, po_detail_id, lot_id, id_batch, allocated_qty, status)
  * @param {Array} input.lots lots (id, lot_number, id_product, actual_completed_datetime, expired_date)
  * @param {Array} input.batches batches (id, batch_number, id_product)
@@ -57,7 +64,7 @@ const num = (v) => Number(v) || 0;
  */
 const calculateRebalance = (input) => {
     const {
-        productId, allocations = [], lots = [], batches = [], openPoDetails = [], allProducts = [], productMappings = [],
+        productId, startDate, allocations = [], lots = [], batches = [], openPoDetails = [], allProducts = [], productMappings = [],
         manualDeltas = new Map(), netByLotBatch = new Map(), netByLot = new Map(), firstCompleted = new Map(), lotDelivered = new Map(),
         stockCodes = IDENTITY_STOCK_CODES
     } = input;
@@ -74,14 +81,42 @@ const calculateRebalance = (input) => {
     const familyLots = new Set(lots.filter((l) => familyIds.has(Number(l.id_product))).map((l) => l.id));
     const scoped = allocations.filter((a) => familyLots.has(a.lot_id) && a.status !== ALLOCATION_STATUS.CANCELED);
 
+    // Jangkauan: lot yang selesai pada/sesudah startDate. Lot tanpa tanggal selesai dianggap di luar jangkauan (tidak disentuh).
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(startDate || ''))) {
+        throw new Error('startDate (YYYY-MM-DD) is required for the rebalance calculation.');
+    }
+    const lotDay = (lot) => {
+        if (!lot) return null;
+        if (lot.completed_date) return String(lot.completed_date).slice(0, 10);
+        const raw = lot.actual_completed_datetime;
+        return typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}/.test(raw) ? raw.slice(0, 10) : null;
+    };
+    const inScopeLot = (lotId) => {
+        const day = lotDay(lotById.get(lotId));
+        return day !== null && day >= startDate;
+    };
+
     // Item PO yang ikut dalam rencana (sama dengan syarat kalkulator upload)
     const activePoIds = new Set(openPoDetails
         .filter((po) => po.detail_status === PO_DETAIL_STATUS.ACTIVE && ELIGIBLE_HEADER_STATUSES.includes(po.header_status))
         .map((po) => po.po_detail_id));
 
-    const isMovable = (a) => ELIGIBLE_ALLOCATION_STATUSES.includes(a.status) && activePoIds.has(a.po_detail_id);
+    const isMovable = (a) => ELIGIBLE_ALLOCATION_STATUSES.includes(a.status) && activePoIds.has(a.po_detail_id) && inScopeLot(a.lot_id);
     const movable = scoped.filter(isMovable);
     const fixed = scoped.filter((a) => !isMovable(a));
+
+    // Penjaga: penyesuaian qty tingkat lot tidak ada di produksi bersih dari upload; menyusun ulang lot itu
+    // akan mengalokasikan lagi qty yang sengaja dikurangi (mis. lot REWORK). Pengguna harus memilih tanggal mulai
+    // sesudah lot tersebut agar lot itu tidak ikut.
+    const adjustedLotIds = new Set();
+    movable.forEach((a) => {
+        if (adjustedLotIds.has(a.lot_id)) return;
+        const lot = lotById.get(a.lot_id);
+        const adjusted = num(lot.adjusted_qty);
+        if (adjusted === 0) return;
+        adjustedLotIds.add(a.lot_id);
+        blockers.push(`Lot ${lot.lot_number} has a lot-level quantity adjustment (${adjusted}) that rebalance would undo. Choose a start date after ${lotDay(lot)} to leave this lot out.`);
+    });
 
     // ---------- 1. Pembatalan edit manual ----------
     const afterReversal = new Map(); // id alokasi -> qty setelah pembatalan
@@ -260,8 +295,16 @@ const calculateRebalance = (input) => {
         batchNumber: batchById.get(r.batchId).batch_number
     }));
 
+    const scopeLotIds = [...familyLots];
+    const scope = {
+        startDate,
+        lotCount: scopeLotIds.filter(inScopeLot).length,
+        skippedLotCount: scopeLotIds.filter((id) => !inScopeLot(id)).length
+    };
+
     return {
         productId,
+        scope,
         blockers,
         reversals: reversalView,
         changes,
@@ -274,6 +317,7 @@ const calculateRebalance = (input) => {
 const computeRebalanceFingerprint = (calculation) => {
     const payload = {
         productId: calculation.productId,
+        startDate: calculation.scope.startDate,
         blockers: calculation.blockers,
         changes: calculation.changes.map((c) => [c.poDetailId, c.lotId, c.batchId, c.currentQty, c.qtyAfterReversal, c.finalQty]),
         reversals: calculation.reversals.map((r) => [r.allocationId, r.manualDelta])

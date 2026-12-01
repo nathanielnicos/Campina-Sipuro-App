@@ -30,7 +30,7 @@ const pos = (fulfilled) => [
     po(3, '2026-01-03 08:00:00', { fulfilled_qty: fulfilled[2] })
 ];
 const base = (over = {}) => ({
-    productId: 1, allocations: holeAllocations(), lots: LOTS, batches: BATCHES, openPoDetails: pos([60, 100, 100]),
+    productId: 1, startDate: '2026-01-01', allocations: holeAllocations(), lots: LOTS, batches: BATCHES, openPoDetails: pos([60, 100, 100]),
     allProducts: PRODUCTS, productMappings: [], manualDeltas: new Map(),
     netByLotBatch: new Map([[lotBatchKey(1, 11), 60], [lotBatchKey(2, 12), 100], [lotBatchKey(3, 13), 100]]),
     netByLot: new Map([[1, 60], [2, 100], [3, 100]]),
@@ -156,7 +156,7 @@ test('qty terkirim dipooling per keluarga produk: nomor lot sama berkode lama da
         { id: 4, lot_number: 'A', id_product: 2, actual_completed_datetime: '2026-02-01 10:00:00' }
     ];
     const common = {
-        productId: 2, lots, batches: BATCHES, allProducts: products, productMappings: mappings, stockCodes,
+        productId: 2, startDate: '2026-01-01', lots, batches: BATCHES, allProducts: products, productMappings: mappings, stockCodes,
         openPoDetails: [po(1, '2026-01-01 08:00:00', { fulfilled_qty: 50, id_product: 1, product_code: 'P1' }), po(2, '2026-01-02 08:00:00', { fulfilled_qty: 40, id_product: 2, product_code: 'P2' })],
         allocations: [alloc(1, 1, 1, 11, 50, 'Closed'), alloc(2, 2, 4, 12, 40)],
         manualDeltas: new Map([[2, -60]]), // edit manual menurunkan 100 menjadi 40; pembatalan memulihkan 100
@@ -169,4 +169,60 @@ test('qty terkirim dipooling per keluarga produk: nomor lot sama berkode lama da
     // terkirim 160 melebihi total gabungan 150: diblokir (kuncinya kode kanonik P1, bukan P2)
     const blocked = calculateRebalance({ ...common, lotDelivered: new Map([[stockKey('P1', 'A'), 160]]) });
     assert.ok(blocked.blockers.some((b) => /below its net delivered quantity \(150 allocated after reversal, 160 delivered after returns\)/.test(b)));
+});
+
+// ---------- jangkauan tanggal mulai dan penjaga penyesuaian lot ----------
+
+test('tanpa tanggal mulai yang valid: kesalahan pemrograman (service wajib memvalidasi)', () => {
+    assert.throws(() => calculateRebalance(base({ startDate: undefined })), /startDate/);
+    assert.throws(() => calculateRebalance(base({ startDate: '01-02-2026' })), /startDate/);
+});
+
+test('lot sebelum tanggal mulai tidak disentuh dan tetap mengurangi kapasitas PO', () => {
+    const r = calculateRebalance(base({ startDate: '2026-02-02' }));
+    assert.deepEqual(r.blockers, []);
+    assert.ok(!r.changes.some((c) => c.lotNumber === 'A'));
+    // PO1 masih memegang 60 dari lot A (di luar jangkauan): hanya 40 yang bisa diisi lot B
+    assert.deepEqual(shape(r), [['PO1', 'B', 0, 40], ['PO2', 'B', 100, 60], ['PO2', 'C', 0, 40], ['PO3', 'C', 100, 60]]);
+    assert.deepEqual(r.scope, { startDate: '2026-02-02', lotCount: 2, skippedLotCount: 1 });
+});
+
+test('edit manual pada lot di luar jangkauan tidak dibatalkan', () => {
+    const r = calculateRebalance(base({
+        startDate: '2026-02-03',
+        allocations: [alloc(1, 1, 1, 11, 60), alloc(2, 2, 2, 12, 80), alloc(3, 3, 3, 13, 100, 'Closed')],
+        openPoDetails: pos([60, 80, 100]),
+        manualDeltas: new Map([[2, -20]])
+    }));
+    assert.deepEqual(r.blockers, []);
+    assert.deepEqual(r.reversals, []);
+    assert.ok(!r.changes.some((c) => c.allocationId === 2));
+    assert.deepEqual(shape(r), [['PO1', 'C', 0, 40], ['PO2', 'C', 0, 20], ['PO3', 'C', 100, 40]]);
+});
+
+test('lot tanpa tanggal selesai dianggap di luar jangkauan', () => {
+    const lots = LOTS.map((l) => (l.id === 1 ? { ...l, actual_completed_datetime: null } : l));
+    const r = calculateRebalance(base({ lots, startDate: '2026-01-01' }));
+    assert.ok(!r.changes.some((c) => c.lotNumber === 'A'));
+    assert.deepEqual(r.scope, { startDate: '2026-01-01', lotCount: 2, skippedLotCount: 1 });
+});
+
+test('penjaga: lot dalam jangkauan dengan adjusted_qty tidak nol memblokir proses', () => {
+    const lots = LOTS.map((l) => (l.id === 2 ? { ...l, adjusted_qty: -100 } : l));
+    const r = calculateRebalance(base({ lots, startDate: '2026-01-01' }));
+    assert.equal(r.canApply, false);
+    assert.equal(r.blockers.filter((b) => /lot-level quantity adjustment/.test(b)).length, 1);
+    assert.ok(r.blockers.some((b) => /Lot B has a lot-level quantity adjustment \(-100\).*after 2026-02-02/.test(b)));
+});
+
+test('penjaga: lot ber-adjusted_qty di luar jangkauan tidak memblokir', () => {
+    const lots = LOTS.map((l) => (l.id === 2 ? { ...l, adjusted_qty: -100 } : l));
+    const r = calculateRebalance(base({ lots, startDate: '2026-02-03' }));
+    assert.ok(!r.blockers.some((b) => /lot-level quantity adjustment/.test(b)));
+});
+
+test('sidik jari ikut memuat tanggal mulai', () => {
+    const a = computeRebalanceFingerprint(calculateRebalance(base({ startDate: '2026-01-01' })));
+    const b = computeRebalanceFingerprint(calculateRebalance(base({ startDate: '2026-02-02' })));
+    assert.notEqual(a, b);
 });

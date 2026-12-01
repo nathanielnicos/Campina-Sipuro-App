@@ -14,6 +14,7 @@ const useRebalanceAllocation = (onRefresh) => {
     const [isOpen, setIsOpen] = useState(false);
     const [products, setProducts] = useState([]);
     const [productId, setProductId] = useState('');
+    const [startDate, setStartDate] = useState('');
     const [preview, setPreview] = useState(null);
     const [reason, setReason] = useState('');
     const [loadingProducts, setLoadingProducts] = useState(false);
@@ -24,6 +25,7 @@ const useRebalanceAllocation = (onRefresh) => {
     const handleOpen = useCallback(async () => {
         setIsOpen(true);
         setProductId('');
+        setStartDate('');
         setPreview(null);
         setReason('');
         setError('');
@@ -50,12 +52,19 @@ const useRebalanceAllocation = (onRefresh) => {
         setError('');
     };
 
+    // Mengganti tanggal mulai juga membuang pratinjau lama
+    const handleStartDateChange = (value) => {
+        setStartDate(value);
+        setPreview(null);
+        setError('');
+    };
+
     const handlePreview = async () => {
-        if (!productId) return;
+        if (!productId || !startDate) return;
         setPreviewing(true);
         setError('');
         setPreview(null);
-        const res = await previewAllocationRebalanceApi(Number(productId));
+        const res = await previewAllocationRebalanceApi(Number(productId), startDate);
         if (res && res.success) {
             setPreview(res.data);
         } else {
@@ -68,6 +77,7 @@ const useRebalanceAllocation = (onRefresh) => {
         setSaving(true);
         const res = await commitAllocationRebalanceApi({
             productId: Number(productId),
+            startDate,
             fingerprint: preview.fingerprint,
             reason: reason.trim()
         });
@@ -101,9 +111,9 @@ const useRebalanceAllocation = (onRefresh) => {
     };
 
     return {
-        isOpen, products, productId, preview, reason, error,
+        isOpen, products, productId, startDate, preview, reason, error,
         loadingProducts, previewing, saving, reasonMaxLength: REASON_MAX_LENGTH,
-        setReason, handleOpen, handleClose, handleProductChange, handlePreview, handleCommit
+        setReason, handleOpen, handleClose, handleProductChange, handleStartDateChange, handlePreview, handleCommit
     };
 };
 

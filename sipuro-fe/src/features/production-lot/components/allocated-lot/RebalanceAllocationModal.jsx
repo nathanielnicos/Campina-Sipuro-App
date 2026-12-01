@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { formatQty } from '../../../../shared/utils/formatters';
 
 const th = (extra = {}) => ({ padding: '8px 12px', textAlign: 'left', whiteSpace: 'nowrap', ...extra });
@@ -15,8 +15,121 @@ const StatusChange = ({ before, after }) => (
 
 const signed = (n) => (n > 0 ? `+${formatQty(n)}` : formatQty(n));
 
+const optionLabel = (p) => `${p.product_code} - ${p.product_name || ''}`;
+const MAX_OPTIONS = 100;
+
+// Kotak pilihan produk yang bisa dicari: ketik sebagian kode/nama (beberapa kata, urutan bebas), panah atas/bawah + Enter, Esc menutup daftar.
+// Daftar memakai posisi fixed agar tidak terpotong oleh area gulir modal.
+const ProductCombobox = ({ id, products, value, onChange, disabled = false, loading = false }) => {
+    const [open, setOpen] = useState(false);
+    const [query, setQuery] = useState('');
+    const [active, setActive] = useState(0);
+    const [pos, setPos] = useState(null);
+    const inputRef = useRef(null);
+    const listRef = useRef(null);
+
+    const selected = products.find((p) => String(p.id_product) === String(value));
+    const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const matches = products.filter((p) => {
+        const label = optionLabel(p).toLowerCase();
+        return terms.every((t) => label.includes(t));
+    });
+    const shown = matches.slice(0, MAX_OPTIONS);
+
+    useEffect(() => {
+        if (!open) return undefined;
+        const closeOnResize = () => setOpen(false);
+        window.addEventListener('resize', closeOnResize);
+        return () => window.removeEventListener('resize', closeOnResize);
+    }, [open]);
+
+    useEffect(() => {
+        if (!open || !listRef.current) return;
+        const el = listRef.current.children[active];
+        if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
+    }, [active, open]);
+
+    const openList = () => {
+        if (inputRef.current) {
+            const r = inputRef.current.getBoundingClientRect();
+            setPos({ top: r.bottom + 2, left: r.left, width: r.width });
+        }
+        setOpen(true);
+    };
+    const close = () => { setOpen(false); setQuery(''); setActive(0); };
+    const choose = (p) => { onChange(String(p.id_product)); close(); };
+
+    const handleKeyDown = (e) => {
+        if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            if (!open) openList();
+            else setActive((i) => Math.min(i + 1, Math.max(shown.length - 1, 0)));
+        } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            setActive((i) => Math.max(i - 1, 0));
+        } else if (e.key === 'Enter') {
+            if (open) {
+                e.preventDefault();
+                if (shown[active]) choose(shown[active]);
+            }
+        } else if (e.key === 'Escape' && open) {
+            e.stopPropagation(); // Esc menutup daftar dulu, bukan modal
+            close();
+        }
+    };
+
+    const placeholder = open && selected ? optionLabel(selected) : (loading ? 'Loading products...' : 'Search product code or name');
+
+    return (
+        <>
+            <input
+                id={id} ref={inputRef} type="text" role="combobox" aria-expanded={open} aria-controls={`${id}-list`} aria-autocomplete="list"
+                autoComplete="off" disabled={disabled || loading}
+                value={open ? query : (selected ? optionLabel(selected) : '')}
+                placeholder={placeholder}
+                onFocus={openList}
+                onChange={(e) => { setQuery(e.target.value); setActive(0); if (!open) openList(); }}
+                onKeyDown={handleKeyDown}
+                onBlur={close}
+                style={{ width: '320px', padding: '6px 8px', border: '1px solid #ced4da', borderRadius: '4px', fontSize: '13px' }}
+            />
+            {open && pos && (
+                <div style={{
+                    position: 'fixed', top: pos.top, left: pos.left, width: pos.width, zIndex: 1100,
+                    backgroundColor: '#fff', border: '1px solid #ced4da', borderRadius: '4px', boxShadow: '0 4px 12px rgba(0,0,0,0.15)'
+                }}>
+                    <div id={`${id}-list`} role="listbox" ref={listRef} style={{ maxHeight: '240px', overflowY: 'auto' }}>
+                        {shown.map((p, i) => (
+                            <div
+                                key={p.id_product} role="option" aria-selected={String(p.id_product) === String(value)}
+                                onMouseDown={(e) => { e.preventDefault(); choose(p); }}
+                                onMouseEnter={() => setActive(i)}
+                                style={{
+                                    padding: '6px 10px', fontSize: '13px', cursor: 'pointer',
+                                    backgroundColor: i === active ? '#e7f1ff' : '#fff',
+                                    fontWeight: String(p.id_product) === String(value) ? 600 : 400
+                                }}
+                            >
+                                {optionLabel(p)}
+                            </div>
+                        ))}
+                    </div>
+                    {shown.length === 0 && (
+                        <div style={{ padding: '8px 10px', fontSize: '12px', color: '#6c757d' }}>No product matches "{query.trim()}".</div>
+                    )}
+                    {matches.length > shown.length && (
+                        <div style={{ padding: '6px 10px', fontSize: '12px', color: '#6c757d', borderTop: '1px solid #e9ecef' }}>
+                            Showing {shown.length} of {matches.length}. Keep typing to narrow the list.
+                        </div>
+                    )}
+                </div>
+            )}
+        </>
+    );
+};
+
 const RebalanceAllocationModal = ({
-    isOpen, onClose, products = [], productId, onProductChange, preview, reason, onReasonChange, reasonMaxLength = 50,
+    isOpen, onClose, products = [], productId, onProductChange, startDate = '', onStartDateChange, preview, reason, onReasonChange, reasonMaxLength = 50,
     error = '', loadingProducts = false, previewing = false, saving = false, onPreview, onCommit
 }) => {
     useEffect(() => {
@@ -30,6 +143,7 @@ const RebalanceAllocationModal = ({
     if (!isOpen) return null;
 
     const busy = previewing || saving;
+    const canPreview = Boolean(productId) && Boolean(startDate) && !busy;
     const canCommit = Boolean(preview && preview.canApply) && reason.trim().length > 0 && !busy;
 
     return (
@@ -45,7 +159,7 @@ const RebalanceAllocationModal = ({
                 <div style={{ padding: '16px 48px 16px 20px', borderBottom: '1px solid #dee2e6', backgroundColor: '#f8f9fa' }}>
                     <h5 style={{ margin: 0, fontSize: '16px', fontWeight: 600, color: '#212529' }}>Rebalance Allocation</h5>
                     <div style={{ fontSize: '12px', color: '#6c757d', marginTop: '2px' }}>
-                        Fills older PO items first by moving later lot allocations forward. Lot and batch totals do not change. Nothing is saved before you apply.
+                        Fills older PO items first by moving later lot allocations forward. Only lots completed on or after the start date are recalculated; lot and batch totals do not change. Nothing is saved before you apply.
                     </div>
                 </div>
 
@@ -59,28 +173,34 @@ const RebalanceAllocationModal = ({
                 <div style={{ padding: '16px 20px', overflowY: 'auto', flex: 1 }}>
                     <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
                         <label htmlFor="rebalance-product" style={{ fontSize: '13px', fontWeight: 600 }}>Product</label>
-                        <select
-                            id="rebalance-product" value={productId} disabled={loadingProducts || busy}
-                            onChange={(e) => onProductChange(e.target.value)}
-                            style={{ minWidth: '320px', padding: '6px 8px', border: '1px solid #ced4da', borderRadius: '4px', fontSize: '13px' }}
-                        >
-                            <option value="">{loadingProducts ? 'Loading products...' : 'Select product'}</option>
-                            {products.map((p) => (
-                                <option key={p.id_product} value={p.id_product}>{p.product_code} - {p.product_name}</option>
-                            ))}
-                        </select>
+                        <ProductCombobox
+                            id="rebalance-product" products={products} value={productId}
+                            onChange={onProductChange} disabled={busy} loading={loadingProducts}
+                        />
+                        <label htmlFor="rebalance-start-date" style={{ fontSize: '13px', fontWeight: 600 }}>Start date</label>
+                        <input
+                            id="rebalance-start-date" type="date" value={startDate} disabled={busy}
+                            onChange={(e) => onStartDateChange(e.target.value)}
+                            style={{ padding: '6px 8px', border: '1px solid #ced4da', borderRadius: '4px', fontSize: '13px' }}
+                        />
                         <button
-                            type="button" onClick={onPreview} disabled={!productId || busy}
-                            style={{ padding: '6px 14px', border: 'none', borderRadius: '4px', fontSize: '13px', fontWeight: 600, color: '#fff', backgroundColor: !productId || busy ? '#9ec5fe' : '#0d6efd', cursor: !productId || busy ? 'not-allowed' : 'pointer' }}
+                            type="button" onClick={onPreview} disabled={!canPreview}
+                            style={{ padding: '6px 14px', border: 'none', borderRadius: '4px', fontSize: '13px', fontWeight: 600, color: '#fff', backgroundColor: canPreview ? '#0d6efd' : '#9ec5fe', cursor: canPreview ? 'pointer' : 'not-allowed' }}
                         >
                             {previewing ? 'Calculating...' : 'Preview'}
                         </button>
                     </div>
                     <div style={{ fontSize: '12px', color: '#6c757d', marginTop: '4px' }}>
-                        Products with the same code mapping (old and new code) are rebalanced together.
+                        Products with the same code mapping (old and new code) are rebalanced together. Pick a start date: lots completed before it are left untouched, but their allocations still count against PO quantities.
                     </div>
 
                     {error && <div style={{ color: '#dc3545', marginTop: '12px', fontSize: '13px' }}>{error}</div>}
+
+                    {preview && preview.scope && (
+                        <div style={{ marginTop: '8px', fontSize: '12px', color: '#6c757d' }}>
+                            Lots completed on or after {preview.scope.startDate}: {preview.scope.lotCount} recalculated, {preview.scope.skippedLotCount} left untouched.
+                        </div>
+                    )}
 
                     {preview && preview.blockers.length > 0 && (
                         <div style={{ marginTop: '12px', padding: '10px 12px', backgroundColor: '#f8d7da', color: '#842029', borderRadius: '4px', fontSize: '13px' }}>

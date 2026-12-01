@@ -26,6 +26,17 @@ const parseFingerprint = (raw) => {
     return value;
 };
 
+// Batas awal rebalance (wajib): hanya lot yang selesai pada tanggal ini atau sesudahnya yang disusun ulang.
+const parseStartDate = (raw) => {
+    const value = typeof raw === 'string' ? raw.trim() : '';
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+    const date = match ? new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]))) : null;
+    if (!date || date.toISOString().slice(0, 10) !== value) {
+        throw new BusinessError('Start date is required (format YYYY-MM-DD).', 400);
+    }
+    return value;
+};
+
 // Produk yang punya lot (pilihan produk di layar rebalance); kode lama dan baru satu keluarga dipilih salah satunya.
 const PRODUCT_LIST_LIMIT = 500;
 const listRebalanceProducts = async (queryable) => {
@@ -40,15 +51,15 @@ const listRebalanceProducts = async (queryable) => {
     return rows;
 };
 
-const previewRebalance = async (queryable, { productId }) => {
+const previewRebalance = async (queryable, { productId, startDate }) => {
     const input = await loadRebalanceInput(queryable, productId);
-    const calculation = calculateRebalance(input);
+    const calculation = calculateRebalance({ ...input, startDate });
     return { ...calculation, fingerprint: computeRebalanceFingerprint(calculation) };
 };
 
-const commitRebalance = async (connection, { productId, fingerprint, reason, userId }) => {
+const commitRebalance = async (connection, { productId, startDate, fingerprint, reason, userId }) => {
     const input = await loadRebalanceInput(connection, productId, { forUpdate: true });
-    const calculation = calculateRebalance(input);
+    const calculation = calculateRebalance({ ...input, startDate });
 
     if (calculation.blockers.length > 0) {
         throw new BusinessError('The allocation cannot be rebalanced.', 422, { problems: calculation.blockers });
@@ -89,4 +100,4 @@ const commitRebalance = async (connection, { productId, fingerprint, reason, use
     };
 };
 
-module.exports = { parseProductId, parseFingerprint, parseReason, listRebalanceProducts, previewRebalance, commitRebalance };
+module.exports = { parseProductId, parseStartDate, parseFingerprint, parseReason, listRebalanceProducts, previewRebalance, commitRebalance };

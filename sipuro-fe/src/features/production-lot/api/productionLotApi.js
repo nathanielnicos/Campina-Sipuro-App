@@ -94,9 +94,10 @@ export const fetchRebalanceProductsApi = async () => {
     }
 };
 
-export const previewAllocationRebalanceApi = async (productId) => {
+// startDate (YYYY-MM-DD, wajib): hanya lot yang selesai pada tanggal itu atau sesudahnya yang disusun ulang.
+export const previewAllocationRebalanceApi = async (productId, startDate) => {
     try {
-        const response = await axios.post(`${BASE_URL}/allocations/rebalance/preview`, { productId });
+        const response = await axios.post(`${BASE_URL}/allocations/rebalance/preview`, { productId, startDate });
         return response.data;
     } catch (error) {
         console.error('Error previewing allocation rebalance:', error);
@@ -104,7 +105,7 @@ export const previewAllocationRebalanceApi = async (productId) => {
     }
 };
 
-// payload: { productId, fingerprint, reason }. Pelaku dari token login di server; hasil dihitung ulang di server.
+// payload: { productId, startDate, fingerprint, reason }. Pelaku dari token login di server; hasil dihitung ulang di server.
 export const commitAllocationRebalanceApi = async (payload) => {
     try {
         const response = await axios.post(`${BASE_URL}/allocations/rebalance/commit`, payload);

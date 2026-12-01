@@ -72,6 +72,14 @@ test('log edit manual: jenis manual/pembatalan, dan riwayat lama tanpa jenis', a
     assert.match(logSql, /trans_type IS NULL AND upload_log_id IS NULL AND new_allocated_qty <> old_allocated_qty/);
 });
 
+test('query lot memuat adjusted_qty dan tanggal selesai (YYYY-MM-DD)', async () => {
+    const { q, sqls } = make();
+    await loadRebalanceInput({ query: q }, 1);
+    const lotSql = sqls.find((s) => /FROM lots WHERE/.test(s));
+    assert.match(lotSql, /adjusted_qty/);
+    assert.match(lotSql, /DATE_FORMAT\(actual_completed_datetime, '%Y-%m-%d'\) AS completed_date/);
+});
+
 test('produk tidak ada -> 404', async () => {
     await assert.rejects(() => loadRebalanceInput({ query: async () => [[]] }, 1), (e) => e instanceof BusinessError && e.status === 404);
 });

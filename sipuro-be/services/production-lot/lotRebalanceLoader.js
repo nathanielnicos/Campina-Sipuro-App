@@ -37,7 +37,7 @@ const loadRebalanceInput = async (queryable, productId, { forUpdate = false } = 
     const familyIds = buildFamilyIndex(productMappings).familyOf(productId).map(Number);
 
     const [lots] = await queryable.query(
-        'SELECT id, lot_number, id_product, actual_completed_datetime, expired_date FROM lots WHERE id_product IN (?) ORDER BY id',
+        "SELECT id, lot_number, id_product, actual_completed_datetime, expired_date, adjusted_qty, DATE_FORMAT(actual_completed_datetime, '%Y-%m-%d') AS completed_date FROM lots WHERE id_product IN (?) ORDER BY id",
         [familyIds]
     );
     const lotIds = lots.map((l) => l.id);

@@ -48,7 +48,7 @@ test('parseProductId, parseFingerprint', () => {
 
 test('pratinjau: hasil + sidik jari, tidak menyimpan', async () => {
     reset();
-    const r = await svc.previewRebalance({}, { productId: 1 });
+    const r = await svc.previewRebalance({}, { productId: 1, startDate: '2026-01-01' });
     assert.equal(r.canApply, true);
     assert.match(r.fingerprint, /^[0-9a-f]{64}$/);
     assert.equal(persistCalls.length, 0);
@@ -57,8 +57,8 @@ test('pratinjau: hasil + sidik jari, tidak menyimpan', async () => {
 
 test('commit: sidik jari cocok -> persist dengan langkah riwayat dan status', async () => {
     reset();
-    const { fingerprint } = await svc.previewRebalance({}, { productId: 1 });
-    const r = await svc.commitRebalance({}, { productId: 1, fingerprint, reason: 'fix hole', userId: 7 });
+    const { fingerprint } = await svc.previewRebalance({}, { productId: 1, startDate: '2026-01-01' });
+    const r = await svc.commitRebalance({}, { productId: 1, startDate: '2026-01-01', fingerprint, reason: 'fix hole', userId: 7 });
     assert.deepEqual(loaded[2], { forUpdate: true });
     assert.equal(persistCalls.length, 1);
     const call = persistCalls[0];
@@ -73,11 +73,11 @@ test('commit: sidik jari cocok -> persist dengan langkah riwayat dan status', as
 
 test('commit: sidik jari berbeda -> 409 dan tidak menyimpan', async () => {
     reset();
-    const { fingerprint } = await svc.previewRebalance({}, { productId: 1 });
+    const { fingerprint } = await svc.previewRebalance({}, { productId: 1, startDate: '2026-01-01' });
     // data berubah setelah pratinjau: lot B kini hanya 90
     allocs = [alloc(1, 1, 1, 11, 60), alloc(2, 2, 2, 12, 90)];
     patch = (input) => { input.openPoDetails[1].fulfilled_qty = 90; input.netByLotBatch.set(lotBatchKey(2, 12), 90); input.netByLot.set(2, 90); };
-    await assert.rejects(() => svc.commitRebalance({}, { productId: 1, fingerprint, reason: 'x', userId: 1 }), (e) => e instanceof BusinessError && e.status === 409);
+    await assert.rejects(() => svc.commitRebalance({}, { productId: 1, startDate: '2026-01-01', fingerprint, reason: 'x', userId: 1 }), (e) => e instanceof BusinessError && e.status === 409);
     assert.equal(persistCalls.length, 0);
 });
 
@@ -87,7 +87,7 @@ test('commit: ada penghalang -> 422 dengan daftar alasan', async () => {
     patch = (input) => { input.manualDeltas = new Map([[2, -20]]); input.netByLotBatch.set(lotBatchKey(2, 12), 80); input.netByLot.set(2, 80); };
     allocs = [alloc(1, 1, 1, 11, 60), alloc(2, 2, 2, 12, 100, 'Closed')];
     await assert.rejects(
-        () => svc.commitRebalance({}, { productId: 1, fingerprint: 'a'.repeat(64), reason: 'x', userId: 1 }),
+        () => svc.commitRebalance({}, { productId: 1, startDate: '2026-01-01', fingerprint: 'a'.repeat(64), reason: 'x', userId: 1 }),
         (e) => e instanceof BusinessError && e.status === 422 && e.details && e.details.problems.length > 0
     );
     assert.equal(persistCalls.length, 0);
@@ -98,9 +98,9 @@ test('commit: tidak ada yang perlu digeser -> 400', async () => {
     // PO1 sudah penuh oleh lot A, PO2 oleh lot B
     allocs = [alloc(1, 1, 1, 11, 100, 'Closed'), alloc(2, 2, 2, 12, 100, 'Closed')];
     patch = (input) => { input.openPoDetails[0].fulfilled_qty = 100; input.netByLotBatch.set(lotBatchKey(1, 11), 100); input.netByLot.set(1, 100); };
-    const p = await svc.previewRebalance({}, { productId: 1 });
+    const p = await svc.previewRebalance({}, { productId: 1, startDate: '2026-01-01' });
     assert.equal(p.noChange, true);
-    await assert.rejects(() => svc.commitRebalance({}, { productId: 1, fingerprint: p.fingerprint, reason: 'x', userId: 1 }), (e) => e.status === 400);
+    await assert.rejects(() => svc.commitRebalance({}, { productId: 1, startDate: '2026-01-01', fingerprint: p.fingerprint, reason: 'x', userId: 1 }), (e) => e.status === 400);
     assert.equal(persistCalls.length, 0);
 });
 
@@ -110,4 +110,19 @@ test('daftar produk: hanya produk yang punya lot, dibatasi 500', async () => {
     assert.deepEqual(rows, [{ id_product: 1 }]);
     assert.match(seen[0], /EXISTS \(SELECT 1 FROM lots l WHERE l\.id_product = p\.id_product\)/);
     assert.deepEqual(seen[1], [500]);
+});
+
+test('parseStartDate: wajib, format YYYY-MM-DD, tanggal harus nyata', () => {
+    assert.equal(svc.parseStartDate('2025-08-01'), '2025-08-01');
+    assert.equal(svc.parseStartDate(' 2025-08-01 '), '2025-08-01');
+    for (const bad of [undefined, null, '', '2025-8-1', '01-08-2025', '2025-02-30', '2025-13-01', 20250801]) {
+        assert.throws(() => svc.parseStartDate(bad), (e) => e instanceof BusinessError && e.status === 400, String(bad));
+    }
+});
+
+test('pratinjau: lot sebelum tanggal mulai tidak ikut (cakupan dilaporkan)', async () => {
+    reset();
+    const r = await svc.previewRebalance({}, { productId: 1, startDate: '2026-02-02' });
+    assert.deepEqual(r.scope, { startDate: '2026-02-02', lotCount: 1, skippedLotCount: 1 });
+    assert.ok(!r.changes.some((c) => c.lotNumber === 'A'));
 });
