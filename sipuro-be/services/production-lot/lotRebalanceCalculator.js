@@ -13,6 +13,11 @@
  * mis. lot menjadi REWORK) memblokir proses: produksi bersih dari upload tidak memuat penyesuaian itu, sehingga
  * qty yang sudah dikurangi akan dialokasikan lagi.
  *
+ * PO diabaikan (excludedPoIds, "rebalance maju"): alokasi lot dalam jangkauan pada PO itu dilepas lalu dihitung ulang
+ * tanpa PO itu sebagai kandidat, sehingga qty pindah ke PO lain menurut FIFO. Hanya baris po_lot_allocations yang
+ * berpindah; total tiap (lot, batch) dan pengiriman (DO, terikat ke lot) tidak berubah. Alokasi di luar jangkauan dan
+ * Force Closed pada PO itu tidak disentuh.
+ *
  * Langkah:
  *  1. Edit qty manual (riwayat tanpa upload dan bukan hasil rebalance) dibatalkan dengan record lawan, mis. 500 -> 400
  *     dibatalkan 400 -> 500. Pembatalan harus muat dalam produksi bersih lot/batch dan tidak boleh membuat total lot di
@@ -45,10 +50,14 @@ const TRANS_TYPE = Object.freeze({ REVERSAL: REVERSAL_TYPE, SHIFT: SHIFT_TYPE })
 
 const num = (v) => Number(v) || 0;
 
+// Status sementara agar kalkulator alokasi upload melewati PO yang diabaikan (hanya untuk perhitungan, tidak disimpan)
+const EXCLUDED_DETAIL_STATUS = 'Excluded From Rebalance';
+
 /**
  * @param {object} input
  * @param {number} input.productId produk yang dipilih pengguna
  * @param {string} input.startDate batas awal jangkauan (YYYY-MM-DD); lot yang selesai pada/sesudah tanggal ini disusun ulang
+ * @param {Array<number>} input.excludedPoIds item PO (po_detail_id) yang tidak boleh menerima alokasi dari rebalance ini
  * @param {Array} input.allocations seluruh alokasi dari lot-lot keluarga produk (id, po_detail_id, lot_id, id_batch, allocated_qty, status)
  * @param {Array} input.lots lots (id, lot_number, id_product, actual_completed_datetime, expired_date)
  * @param {Array} input.batches batches (id, batch_number, id_product)
@@ -64,7 +73,7 @@ const num = (v) => Number(v) || 0;
  */
 const calculateRebalance = (input) => {
     const {
-        productId, startDate, allocations = [], lots = [], batches = [], openPoDetails = [], allProducts = [], productMappings = [],
+        productId, startDate, excludedPoIds = [], allocations = [], lots = [], batches = [], openPoDetails = [], allProducts = [], productMappings = [],
         manualDeltas = new Map(), netByLotBatch = new Map(), netByLot = new Map(), firstCompleted = new Map(), lotDelivered = new Map(),
         stockCodes = IDENTITY_STOCK_CODES
     } = input;
@@ -104,6 +113,17 @@ const calculateRebalance = (input) => {
     const isMovable = (a) => ELIGIBLE_ALLOCATION_STATUSES.includes(a.status) && activePoIds.has(a.po_detail_id) && inScopeLot(a.lot_id);
     const movable = scoped.filter(isMovable);
     const fixed = scoped.filter((a) => !isMovable(a));
+
+    // PO yang diabaikan: alokasinya (lot dalam jangkauan) tetap "bergerak" sehingga dilepas dan dihitung ulang, tetapi PO-nya
+    // bukan kandidat penempatan. Hanya item PO aktif satu keluarga produk yang boleh diabaikan.
+    const excludedSet = new Set((excludedPoIds || []).map(Number));
+    const familyPoIds = new Set(openPoDetails.filter((po) => familyIds.has(Number(po.id_product))).map((po) => po.po_detail_id));
+    [...excludedSet].sort((x, y) => x - y).forEach((id) => {
+        if (!activePoIds.has(id) || !familyPoIds.has(id)) {
+            const label = (poById.get(id) || {}).po_number || id;
+            blockers.push(`PO item ${label} (id ${id}) cannot be excluded: it is not an active PO item of this product.`);
+        }
+    });
 
     // Penjaga: penyesuaian qty tingkat lot tidak ada di produksi bersih dari upload; menyusun ulang lot itu
     // akan mengalokasikan lagi qty yang sengaja dikurangi (mis. lot REWORK). Pengguna harus memilih tanggal mulai
@@ -168,7 +188,8 @@ const calculateRebalance = (input) => {
     movable.forEach((a) => movableByPo.set(a.po_detail_id, num(movableByPo.get(a.po_detail_id)) + num(a.allocated_qty)));
     const baselinePos = openPoDetails.map((po) => ({
         ...po,
-        fulfilled_qty: num(po.fulfilled_qty) - num(movableByPo.get(po.po_detail_id))
+        fulfilled_qty: num(po.fulfilled_qty) - num(movableByPo.get(po.po_detail_id)),
+        ...(excludedSet.has(po.po_detail_id) ? { detail_status: EXCLUDED_DETAIL_STATUS } : {})
     }));
 
     const syntheticRows = [];
@@ -283,7 +304,8 @@ const calculateRebalance = (input) => {
             fulfilledBefore: before,
             fulfilledAfter: after,
             statusBefore: statusOf(before, base),
-            statusAfter: statusOf(after, base)
+            statusAfter: statusOf(after, base),
+            excluded: excludedSet.has(poDetailId)
         };
     }).filter((p) => p.fulfilledBefore !== p.fulfilledAfter || p.statusBefore !== p.statusAfter)
         .sort((x, y) => (x.createdAt < y.createdAt ? -1 : x.createdAt > y.createdAt ? 1 : 0) || x.poDetailId - y.poDetailId);
@@ -295,6 +317,22 @@ const calculateRebalance = (input) => {
         batchNumber: batchById.get(r.batchId).batch_number
     }));
 
+    // Pilihan PO yang bisa diabaikan: item PO aktif satu keluarga produk yang punya alokasi dalam jangkauan atau masih punya sisa
+    const poOptions = openPoDetails
+        .filter((po) => activePoIds.has(po.po_detail_id) && familyIds.has(Number(po.id_product)))
+        .filter((po) => num(movableByPo.get(po.po_detail_id)) > 0 || num(po.base_qty) - num(po.fulfilled_qty) > 0)
+        .map((po) => ({
+            poDetailId: po.po_detail_id,
+            poNumber: po.po_number,
+            productCode: po.product_code,
+            createdAt: po.created_at,
+            baseQty: num(po.base_qty),
+            fulfilledQty: num(po.fulfilled_qty),
+            scopeAllocatedQty: num(movableByPo.get(po.po_detail_id)),
+            excluded: excludedSet.has(po.po_detail_id)
+        }))
+        .sort((x, y) => (x.createdAt < y.createdAt ? -1 : x.createdAt > y.createdAt ? 1 : 0) || x.poDetailId - y.poDetailId);
+
     const scopeLotIds = [...familyLots];
     const scope = {
         startDate,
@@ -305,6 +343,8 @@ const calculateRebalance = (input) => {
     return {
         productId,
         scope,
+        excludedPoIds: [...excludedSet].sort((x, y) => x - y),
+        poOptions,
         blockers,
         reversals: reversalView,
         changes,
@@ -318,6 +358,7 @@ const computeRebalanceFingerprint = (calculation) => {
     const payload = {
         productId: calculation.productId,
         startDate: calculation.scope.startDate,
+        excluded: calculation.excludedPoIds,
         blockers: calculation.blockers,
         changes: calculation.changes.map((c) => [c.poDetailId, c.lotId, c.batchId, c.currentQty, c.qtyAfterReversal, c.finalQty]),
         reversals: calculation.reversals.map((r) => [r.allocationId, r.manualDelta])

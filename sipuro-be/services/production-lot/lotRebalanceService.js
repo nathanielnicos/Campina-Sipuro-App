@@ -37,6 +37,20 @@ const parseStartDate = (raw) => {
     return value;
 };
 
+// Item PO yang diabaikan (opsional): daftar ID bilangan bulat positif; duplikat digabung dan diurutkan.
+const MAX_EXCLUDED_PO_ITEMS = 200;
+const parseExcludedPoIds = (raw) => {
+    if (raw === undefined || raw === null) return [];
+    if (!Array.isArray(raw) || raw.length > MAX_EXCLUDED_PO_ITEMS) {
+        throw new BusinessError(`Excluded PO items must be a list of at most ${MAX_EXCLUDED_PO_ITEMS} IDs.`, 400);
+    }
+    const ids = raw.map((v) => (typeof v === 'number' || (typeof v === 'string' && /^\d+$/.test(v.trim())) ? Number(v) : NaN));
+    if (ids.some((n) => !Number.isInteger(n) || n <= 0)) {
+        throw new BusinessError('Excluded PO items must be positive integer IDs.', 400);
+    }
+    return [...new Set(ids)].sort((a, b) => a - b);
+};
+
 // Produk yang punya lot (pilihan produk di layar rebalance); kode lama dan baru satu keluarga dipilih salah satunya.
 const PRODUCT_LIST_LIMIT = 500;
 const listRebalanceProducts = async (queryable) => {
@@ -51,15 +65,15 @@ const listRebalanceProducts = async (queryable) => {
     return rows;
 };
 
-const previewRebalance = async (queryable, { productId, startDate }) => {
+const previewRebalance = async (queryable, { productId, startDate, excludedPoIds = [] }) => {
     const input = await loadRebalanceInput(queryable, productId);
-    const calculation = calculateRebalance({ ...input, startDate });
+    const calculation = calculateRebalance({ ...input, startDate, excludedPoIds });
     return { ...calculation, fingerprint: computeRebalanceFingerprint(calculation) };
 };
 
-const commitRebalance = async (connection, { productId, startDate, fingerprint, reason, userId }) => {
+const commitRebalance = async (connection, { productId, startDate, excludedPoIds = [], fingerprint, reason, userId }) => {
     const input = await loadRebalanceInput(connection, productId, { forUpdate: true });
-    const calculation = calculateRebalance({ ...input, startDate });
+    const calculation = calculateRebalance({ ...input, startDate, excludedPoIds });
 
     if (calculation.blockers.length > 0) {
         throw new BusinessError('The allocation cannot be rebalanced.', 422, { problems: calculation.blockers });
@@ -100,4 +114,4 @@ const commitRebalance = async (connection, { productId, startDate, fingerprint, 
     };
 };
 
-module.exports = { parseProductId, parseStartDate, parseFingerprint, parseReason, listRebalanceProducts, previewRebalance, commitRebalance };
+module.exports = { parseProductId, parseStartDate, parseExcludedPoIds, parseFingerprint, parseReason, listRebalanceProducts, previewRebalance, commitRebalance };

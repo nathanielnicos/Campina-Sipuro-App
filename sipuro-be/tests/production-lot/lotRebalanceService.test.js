@@ -126,3 +126,19 @@ test('pratinjau: lot sebelum tanggal mulai tidak ikut (cakupan dilaporkan)', asy
     assert.deepEqual(r.scope, { startDate: '2026-02-02', lotCount: 1, skippedLotCount: 1 });
     assert.ok(!r.changes.some((c) => c.lotNumber === 'A'));
 });
+
+test('parseExcludedPoIds: opsional, bilangan bulat positif, duplikat digabung', () => {
+    assert.deepEqual(svc.parseExcludedPoIds(undefined), []);
+    assert.deepEqual(svc.parseExcludedPoIds(null), []);
+    assert.deepEqual(svc.parseExcludedPoIds([5, '3', 5]), [3, 5]);
+    for (const bad of ['x', 7, [0], [1.5], ['a'], [-2], [{}], Array.from({ length: 201 }, (_, i) => i + 1)]) {
+        assert.throws(() => svc.parseExcludedPoIds(bad), (e) => e instanceof BusinessError && e.status === 400);
+    }
+});
+
+test('pratinjau: PO diabaikan yang bukan item PO aktif produk -> penghalang', async () => {
+    reset();
+    const r = await svc.previewRebalance({}, { productId: 1, startDate: '2026-01-01', excludedPoIds: [99] });
+    assert.equal(r.canApply, false);
+    assert.ok(r.blockers.some((b) => /cannot be excluded/.test(b)));
+});

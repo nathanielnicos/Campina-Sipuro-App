@@ -129,7 +129,7 @@ const ProductCombobox = ({ id, products, value, onChange, disabled = false, load
 };
 
 const RebalanceAllocationModal = ({
-    isOpen, onClose, products = [], productId, onProductChange, startDate = '', onStartDateChange, preview, reason, onReasonChange, reasonMaxLength = 50,
+    isOpen, onClose, products = [], productId, onProductChange, startDate = '', onStartDateChange, excludedPoIds = [], onTogglePo, previewStale = false, preview, reason, onReasonChange, reasonMaxLength = 50,
     error = '', loadingProducts = false, previewing = false, saving = false, onPreview, onCommit
 }) => {
     useEffect(() => {
@@ -144,7 +144,9 @@ const RebalanceAllocationModal = ({
 
     const busy = previewing || saving;
     const canPreview = Boolean(productId) && Boolean(startDate) && !busy;
-    const canCommit = Boolean(preview && preview.canApply) && reason.trim().length > 0 && !busy;
+    const canCommit = Boolean(preview && preview.canApply) && !previewStale && reason.trim().length > 0 && !busy;
+    // Hasil pratinjau lama disembunyikan selama pilihan PO berubah (basi); pilihan PO dan cakupan tetap tampil
+    const fresh = previewStale ? null : preview;
 
     return (
         <div style={{
@@ -202,7 +204,45 @@ const RebalanceAllocationModal = ({
                         </div>
                     )}
 
-                    {preview && preview.blockers.length > 0 && (
+                    {preview && preview.poOptions && preview.poOptions.length > 0 && (
+                        <>
+                            <h6 style={sectionTitle}>Exclude PO items (optional)</h6>
+                            <div style={{ fontSize: '12px', color: '#6c757d', marginBottom: '6px' }}>
+                                Tick PO items that must not receive allocation, e.g. an old PO that should have been closed. Their allocations (lots in range only) are released and re-placed on other PO items. Press Preview again after changing the selection, then Force Close those PO items.
+                            </div>
+                            <div style={{ maxHeight: '160px', overflowY: 'auto', border: '1px solid #dee2e6', borderRadius: '4px' }}>
+                                <table style={tableStyle}>
+                                    <thead><tr style={headRow}>
+                                        <th style={th()}>Exclude</th><th style={th()}>PO</th><th style={th()}>Product</th><th style={th()}>PO Date</th>
+                                        <th style={th({ textAlign: 'right' })}>Fulfilled / PO Qty</th><th style={th({ textAlign: 'right' })}>Allocated (lots in range)</th>
+                                    </tr></thead>
+                                    <tbody>
+                                        {preview.poOptions.map((o) => (
+                                            <tr key={o.poDetailId} style={{ borderBottom: '1px solid #e9ecef' }}>
+                                                <td style={td()}>
+                                                    <input
+                                                        type="checkbox" aria-label={`Exclude ${o.poNumber}`} disabled={busy}
+                                                        checked={excludedPoIds.includes(o.poDetailId)} onChange={() => onTogglePo(o.poDetailId)}
+                                                    />
+                                                </td>
+                                                <td style={td()}>{o.poNumber}</td><td style={td()}>{o.productCode}</td>
+                                                <td style={td({ whiteSpace: 'nowrap' })}>{o.createdAt ? String(o.createdAt).slice(0, 10) : '-'}</td>
+                                                <td style={td({ textAlign: 'right', whiteSpace: 'nowrap' })}>{formatQty(o.fulfilledQty)} / {formatQty(o.baseQty)}</td>
+                                                <td style={td({ textAlign: 'right' })}>{formatQty(o.scopeAllocatedQty)}</td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                            {previewStale && (
+                                <div style={{ marginTop: '6px', fontSize: '12px', color: '#842029' }}>
+                                    The selection changed. Press Preview again before applying.
+                                </div>
+                            )}
+                        </>
+                    )}
+
+                    {fresh && fresh.blockers.length > 0 && (
                         <div style={{ marginTop: '12px', padding: '10px 12px', backgroundColor: '#f8d7da', color: '#842029', borderRadius: '4px', fontSize: '13px' }}>
                             <strong>Cannot rebalance:</strong>
                             <ul style={{ margin: '6px 0 0', paddingLeft: '18px' }}>
@@ -211,13 +251,13 @@ const RebalanceAllocationModal = ({
                         </div>
                     )}
 
-                    {preview && preview.noChange && (
+                    {fresh && fresh.noChange && (
                         <div style={{ marginTop: '12px', padding: '10px 12px', backgroundColor: '#d1e7dd', color: '#0f5132', borderRadius: '4px', fontSize: '13px' }}>
                             The allocation is already in order. Nothing needs to be moved.
                         </div>
                     )}
 
-                    {preview && preview.reversals.length > 0 && (
+                    {fresh && fresh.blockers.length === 0 && fresh.reversals.length > 0 && (
                         <>
                             <h6 style={sectionTitle}>Manual edits that will be reversed ({preview.reversals.length})</h6>
                             <div style={{ fontSize: '12px', color: '#6c757d', marginBottom: '6px' }}>
@@ -241,7 +281,7 @@ const RebalanceAllocationModal = ({
                         </>
                     )}
 
-                    {preview && preview.poSummary.length > 0 && (
+                    {fresh && fresh.blockers.length === 0 && fresh.poSummary.length > 0 && (
                         <>
                             <h6 style={sectionTitle}>PO items affected ({preview.poSummary.length})</h6>
                             <table style={tableStyle}>
@@ -253,7 +293,7 @@ const RebalanceAllocationModal = ({
                                 <tbody>
                                     {preview.poSummary.map((p) => (
                                         <tr key={p.poDetailId} style={{ borderBottom: '1px solid #e9ecef' }}>
-                                            <td style={td()}>{p.poNumber}</td><td style={td()}>{p.productCode}</td>
+                                            <td style={td()}>{p.poNumber}{p.excluded ? ' (excluded)' : ''}</td><td style={td()}>{p.productCode}</td>
                                             <td style={td({ textAlign: 'right' })}>{formatQty(p.baseQty)}</td>
                                             <td style={td({ textAlign: 'right', whiteSpace: 'nowrap' })}>{formatQty(p.fulfilledBefore)} &rarr; <strong>{formatQty(p.fulfilledAfter)}</strong></td>
                                             <td style={td({ whiteSpace: 'nowrap' })}><StatusChange before={p.statusBefore} after={p.statusAfter} /></td>
@@ -264,7 +304,7 @@ const RebalanceAllocationModal = ({
                         </>
                     )}
 
-                    {preview && preview.changes.length > 0 && (
+                    {fresh && fresh.blockers.length === 0 && fresh.changes.length > 0 && (
                         <>
                             <h6 style={sectionTitle}>Allocation changes ({preview.changes.length})</h6>
                             <table style={tableStyle}>
@@ -288,7 +328,7 @@ const RebalanceAllocationModal = ({
 
                 <div style={{ padding: '12px 20px', borderTop: '1px solid #dee2e6', display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
                     <input
-                        type="text" value={reason} maxLength={reasonMaxLength} disabled={!preview || !preview.canApply || busy}
+                        type="text" value={reason} maxLength={reasonMaxLength} disabled={!preview || !preview.canApply || previewStale || busy}
                         onChange={(e) => onReasonChange(e.target.value)}
                         placeholder={`Reason (required, max ${reasonMaxLength} characters)`}
                         style={{ flex: 1, minWidth: '240px', padding: '6px 8px', border: '1px solid #ced4da', borderRadius: '4px', fontSize: '13px' }}

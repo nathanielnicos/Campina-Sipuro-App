@@ -5,6 +5,7 @@ const { parseActorId, assertActorExists } = require('../../../utils/actorHelper'
 const {
     parseProductId,
     parseStartDate,
+    parseExcludedPoIds,
     parseFingerprint,
     parseReason,
     listRebalanceProducts,
@@ -35,7 +36,8 @@ exports.previewAllocationRebalance = async (req, res) => {
         const body = req.body || {};
         const productId = parseProductId(body.productId);
         const startDate = parseStartDate(body.startDate);
-        const data = await previewRebalance(sipuroDb, { productId, startDate });
+        const excludedPoIds = parseExcludedPoIds(body.excludedPoIds);
+        const data = await previewRebalance(sipuroDb, { productId, startDate, excludedPoIds });
         return res.status(200).json({ success: true, data });
     } catch (error) {
         return sendControllerError(res, error, {
@@ -53,13 +55,14 @@ exports.commitAllocationRebalance = async (req, res) => {
         const body = req.body || {};
         const productId = parseProductId(body.productId);
         const startDate = parseStartDate(body.startDate);
+        const excludedPoIds = parseExcludedPoIds(body.excludedPoIds);
         const fingerprint = parseFingerprint(body.fingerprint);
         const reason = parseReason(body.reason);
         const userId = parseActorId(req);
 
         const data = await runInLockedTransaction(sipuroDb, async (connection) => {
             await assertActorExists(connection, userId);
-            return commitRebalance(connection, { productId, startDate, fingerprint, reason, userId });
+            return commitRebalance(connection, { productId, startDate, excludedPoIds, fingerprint, reason, userId });
         });
 
         return res.status(200).json({

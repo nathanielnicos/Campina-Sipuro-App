@@ -15,6 +15,7 @@ const useRebalanceAllocation = (onRefresh) => {
     const [products, setProducts] = useState([]);
     const [productId, setProductId] = useState('');
     const [startDate, setStartDate] = useState('');
+    const [excludedPoIds, setExcludedPoIds] = useState([]);
     const [preview, setPreview] = useState(null);
     const [reason, setReason] = useState('');
     const [loadingProducts, setLoadingProducts] = useState(false);
@@ -26,6 +27,7 @@ const useRebalanceAllocation = (onRefresh) => {
         setIsOpen(true);
         setProductId('');
         setStartDate('');
+        setExcludedPoIds([]);
         setPreview(null);
         setReason('');
         setError('');
@@ -48,6 +50,7 @@ const useRebalanceAllocation = (onRefresh) => {
     // Mengganti produk membuang pratinjau lama: yang bisa disimpan selalu hasil pratinjau produk yang sedang dipilih
     const handleProductChange = (value) => {
         setProductId(value);
+        setExcludedPoIds([]);
         setPreview(null);
         setError('');
     };
@@ -55,16 +58,28 @@ const useRebalanceAllocation = (onRefresh) => {
     // Mengganti tanggal mulai juga membuang pratinjau lama
     const handleStartDateChange = (value) => {
         setStartDate(value);
+        setExcludedPoIds([]);
         setPreview(null);
         setError('');
     };
+
+    // Mencentang PO yang diabaikan tidak membuang pratinjau, tetapi pratinjau itu basi sampai Preview dijalankan lagi
+    const handleTogglePo = (poDetailId) => {
+        setExcludedPoIds((prev) => (prev.includes(poDetailId) ? prev.filter((id) => id !== poDetailId) : [...prev, poDetailId]));
+        setError('');
+    };
+    const sameIds = (a, b) => {
+        const sortedB = [...b].sort((x, y) => x - y);
+        return a.length === b.length && [...a].sort((x, y) => x - y).every((id, i) => id === sortedB[i]);
+    };
+    const previewStale = Boolean(preview) && !sameIds(excludedPoIds, preview.excludedPoIds || []);
 
     const handlePreview = async () => {
         if (!productId || !startDate) return;
         setPreviewing(true);
         setError('');
         setPreview(null);
-        const res = await previewAllocationRebalanceApi(Number(productId), startDate);
+        const res = await previewAllocationRebalanceApi(Number(productId), startDate, excludedPoIds);
         if (res && res.success) {
             setPreview(res.data);
         } else {
@@ -78,6 +93,7 @@ const useRebalanceAllocation = (onRefresh) => {
         const res = await commitAllocationRebalanceApi({
             productId: Number(productId),
             startDate,
+            excludedPoIds: preview.excludedPoIds || [],
             fingerprint: preview.fingerprint,
             reason: reason.trim()
         });
@@ -96,7 +112,7 @@ const useRebalanceAllocation = (onRefresh) => {
     };
 
     const handleCommit = () => {
-        if (!preview || !preview.canApply) return;
+        if (!preview || !preview.canApply || previewStale) return;
         if (!reason.trim()) {
             setError('Reason is required.');
             return;
@@ -111,9 +127,9 @@ const useRebalanceAllocation = (onRefresh) => {
     };
 
     return {
-        isOpen, products, productId, startDate, preview, reason, error,
+        isOpen, products, productId, startDate, excludedPoIds, previewStale, preview, reason, error,
         loadingProducts, previewing, saving, reasonMaxLength: REASON_MAX_LENGTH,
-        setReason, handleOpen, handleClose, handleProductChange, handleStartDateChange, handlePreview, handleCommit
+        setReason, handleOpen, handleClose, handleProductChange, handleStartDateChange, handleTogglePo, handlePreview, handleCommit
     };
 };
 

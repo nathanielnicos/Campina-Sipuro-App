@@ -226,3 +226,51 @@ test('sidik jari ikut memuat tanggal mulai', () => {
     const b = computeRebalanceFingerprint(calculateRebalance(base({ startDate: '2026-02-02' })));
     assert.notEqual(a, b);
 });
+
+// ---------- PO diabaikan (rebalance maju) ----------
+
+const four = () => pos([60, 100, 100]).concat([po(4, '2026-01-04 08:00:00')]);
+
+test('PO diabaikan: alokasinya dilepas dan dipindah ke PO lain menurut FIFO, total tiap lot tetap', () => {
+    const r = calculateRebalance(base({ openPoDetails: four(), excludedPoIds: [1] }));
+    assert.deepEqual(r.blockers, []);
+    assert.deepEqual(shape(r), [['PO1', 'A', 60, 0], ['PO2', 'A', 0, 60], ['PO2', 'B', 100, 40], ['PO3', 'B', 0, 60], ['PO3', 'C', 100, 40], ['PO4', 'C', 0, 60]]);
+    assert.ok(!r.changes.some((c) => c.poNumber === 'PO1' && c.finalQty > 0));
+    const totalOf = (lot) => r.changes.filter((c) => c.lotNumber === lot).reduce((s, c) => s + c.finalQty - c.currentQty, 0);
+    assert.deepEqual(['A', 'B', 'C'].map(totalOf), [0, 0, 0]);
+    const s1 = r.poSummary.find((p) => p.poNumber === 'PO1');
+    assert.deepEqual([s1.fulfilledBefore, s1.fulfilledAfter, s1.excluded], [60, 0, true]);
+    assert.deepEqual(r.excludedPoIds, [1]);
+    assert.equal(r.canApply, true);
+});
+
+test('PO diabaikan tanpa kapasitas pengganti: lot tidak tertampung memblokir seluruh proses', () => {
+    const r = calculateRebalance(base({ excludedPoIds: [1] }));
+    assert.equal(r.canApply, false);
+    assert.ok(r.blockers.some((b) => /cannot be placed/.test(b)));
+});
+
+test('PO diabaikan: alokasi lot di luar jangkauan pada PO itu tidak disentuh', () => {
+    const r = calculateRebalance(base({ startDate: '2026-02-02', excludedPoIds: [1] }));
+    assert.deepEqual(r.blockers, []);
+    assert.ok(!r.changes.some((c) => c.lotNumber === 'A'));
+    assert.equal(r.noChange, true);
+});
+
+test('PO diabaikan harus item PO aktif satu keluarga produk', () => {
+    const r = calculateRebalance(base({ excludedPoIds: [99] }));
+    assert.equal(r.canApply, false);
+    assert.ok(r.blockers.some((b) => /cannot be excluded/.test(b)));
+});
+
+test('pilihan PO: daftar item PO aktif beserta penanda diabaikan', () => {
+    const r = calculateRebalance(base({ openPoDetails: four(), excludedPoIds: [1] }));
+    assert.deepEqual(r.poOptions.map((o) => [o.poNumber, o.excluded, o.scopeAllocatedQty]),
+        [['PO1', true, 60], ['PO2', false, 100], ['PO3', false, 100], ['PO4', false, 0]]);
+});
+
+test('sidik jari ikut memuat PO yang diabaikan', () => {
+    const a = computeRebalanceFingerprint(calculateRebalance(base({ openPoDetails: four() })));
+    const b = computeRebalanceFingerprint(calculateRebalance(base({ openPoDetails: four(), excludedPoIds: [1] })));
+    assert.notEqual(a, b);
+});
