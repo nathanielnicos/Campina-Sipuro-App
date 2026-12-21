@@ -18,8 +18,9 @@ const {
 /**
  * Item PO beserta qty teralokasi (rumus di lotAllocationRules). Satu-satunya query PO untuk kalkulator.
  * @param {string} whereSql kondisi tambahan (mis. 'd.id_product IN (?)'), params-nya di `params`
+ * @param {string[]} detailStatuses status item PO yang dimuat (bawaan: yang ikut proses alokasi)
  */
-const fetchPoDetails = async (queryable, extraWhereSql, params) => {
+const fetchPoDetails = async (queryable, extraWhereSql, params, detailStatuses = ELIGIBLE_DETAIL_STATUSES) => {
     const [rows] = await queryable.query(
         `SELECT
             d.po_detail_id,
@@ -41,7 +42,7 @@ const fetchPoDetails = async (queryable, extraWhereSql, params) => {
            AND d.status IN (?)
            AND ${extraWhereSql}
          ORDER BY h.created_at ASC, d.po_detail_id ASC`,
-        [ELIGIBLE_HEADER_STATUSES, ELIGIBLE_DETAIL_STATUSES, ...params]
+        [ELIGIBLE_HEADER_STATUSES, detailStatuses, ...params]
     );
     return rows;
 };

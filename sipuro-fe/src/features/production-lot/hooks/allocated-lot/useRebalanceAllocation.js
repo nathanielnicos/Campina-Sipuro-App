@@ -16,6 +16,7 @@ const useRebalanceAllocation = (onRefresh) => {
     const [productId, setProductId] = useState('');
     const [startDate, setStartDate] = useState('');
     const [excludedPoIds, setExcludedPoIds] = useState([]);
+    const [reopenPoIds, setReopenPoIds] = useState([]);
     const [preview, setPreview] = useState(null);
     const [reason, setReason] = useState('');
     const [loadingProducts, setLoadingProducts] = useState(false);
@@ -28,6 +29,7 @@ const useRebalanceAllocation = (onRefresh) => {
         setProductId('');
         setStartDate('');
         setExcludedPoIds([]);
+        setReopenPoIds([]);
         setPreview(null);
         setReason('');
         setError('');
@@ -51,6 +53,7 @@ const useRebalanceAllocation = (onRefresh) => {
     const handleProductChange = (value) => {
         setProductId(value);
         setExcludedPoIds([]);
+        setReopenPoIds([]);
         setPreview(null);
         setError('');
     };
@@ -59,6 +62,7 @@ const useRebalanceAllocation = (onRefresh) => {
     const handleStartDateChange = (value) => {
         setStartDate(value);
         setExcludedPoIds([]);
+        setReopenPoIds([]);
         setPreview(null);
         setError('');
     };
@@ -68,18 +72,23 @@ const useRebalanceAllocation = (onRefresh) => {
         setExcludedPoIds((prev) => (prev.includes(poDetailId) ? prev.filter((id) => id !== poDetailId) : [...prev, poDetailId]));
         setError('');
     };
+    // Item PO tertutup yang dibuka kembali: sama seperti PO diabaikan, pratinjau lama basi sampai Preview dijalankan lagi
+    const handleToggleReopen = (poDetailId) => {
+        setReopenPoIds((prev) => (prev.includes(poDetailId) ? prev.filter((id) => id !== poDetailId) : [...prev, poDetailId]));
+        setError('');
+    };
     const sameIds = (a, b) => {
         const sortedB = [...b].sort((x, y) => x - y);
         return a.length === b.length && [...a].sort((x, y) => x - y).every((id, i) => id === sortedB[i]);
     };
-    const previewStale = Boolean(preview) && !sameIds(excludedPoIds, preview.excludedPoIds || []);
+    const previewStale = Boolean(preview) && (!sameIds(excludedPoIds, preview.excludedPoIds || []) || !sameIds(reopenPoIds, preview.reopenPoIds || []));
 
     const handlePreview = async () => {
         if (!productId || !startDate) return;
         setPreviewing(true);
         setError('');
         setPreview(null);
-        const res = await previewAllocationRebalanceApi(Number(productId), startDate, excludedPoIds);
+        const res = await previewAllocationRebalanceApi(Number(productId), startDate, excludedPoIds, reopenPoIds);
         if (res && res.success) {
             setPreview(res.data);
         } else {
@@ -94,6 +103,7 @@ const useRebalanceAllocation = (onRefresh) => {
             productId: Number(productId),
             startDate,
             excludedPoIds: preview.excludedPoIds || [],
+            reopenPoIds: preview.reopenPoIds || [],
             fingerprint: preview.fingerprint,
             reason: reason.trim()
         });
@@ -118,18 +128,22 @@ const useRebalanceAllocation = (onRefresh) => {
             return;
         }
         setError('');
+        const reopenCount = (preview.reopenPoIds || []).length;
+        const reopenNote = reopenCount > 0
+            ? ` ${reopenCount} closed PO item(s) will be reopened: their Force Close is cancelled and they follow the normal fulfilled status again.`
+            : '';
         showConfirm({
             title: 'Rebalance Allocation',
-            message: `Apply ${preview.changes.length} allocation change(s)? Manual edits listed in the preview will be reversed. This cannot be undone automatically.`,
+            message: `Apply ${preview.changes.length} allocation change(s)?${reopenNote} Manual edits listed in the preview will be reversed. This cannot be undone automatically.`,
             confirmText: 'Apply Rebalance',
             onConfirm: executeCommit
         });
     };
 
     return {
-        isOpen, products, productId, startDate, excludedPoIds, previewStale, preview, reason, error,
+        isOpen, products, productId, startDate, excludedPoIds, reopenPoIds, previewStale, preview, reason, error,
         loadingProducts, previewing, saving, reasonMaxLength: REASON_MAX_LENGTH,
-        setReason, handleOpen, handleClose, handleProductChange, handleStartDateChange, handleTogglePo, handlePreview, handleCommit
+        setReason, handleOpen, handleClose, handleProductChange, handleStartDateChange, handleTogglePo, handleToggleReopen, handlePreview, handleCommit
     };
 };
 

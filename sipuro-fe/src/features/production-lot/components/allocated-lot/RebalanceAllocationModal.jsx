@@ -129,7 +129,7 @@ const ProductCombobox = ({ id, products, value, onChange, disabled = false, load
 };
 
 const RebalanceAllocationModal = ({
-    isOpen, onClose, products = [], productId, onProductChange, startDate = '', onStartDateChange, excludedPoIds = [], onTogglePo, previewStale = false, preview, reason, onReasonChange, reasonMaxLength = 50,
+    isOpen, onClose, products = [], productId, onProductChange, startDate = '', onStartDateChange, excludedPoIds = [], onTogglePo, reopenPoIds = [], onToggleReopen, previewStale = false, preview, reason, onReasonChange, reasonMaxLength = 50,
     error = '', loadingProducts = false, previewing = false, saving = false, onPreview, onCommit
 }) => {
     useEffect(() => {
@@ -161,7 +161,7 @@ const RebalanceAllocationModal = ({
                 <div style={{ padding: '16px 48px 16px 20px', borderBottom: '1px solid #dee2e6', backgroundColor: '#f8f9fa' }}>
                     <h5 style={{ margin: 0, fontSize: '16px', fontWeight: 600, color: '#212529' }}>Rebalance Allocation</h5>
                     <div style={{ fontSize: '12px', color: '#6c757d', marginTop: '2px' }}>
-                        Fills older PO items first by moving later lot allocations forward. Only lots completed on or after the start date are recalculated; lot and batch totals do not change. Nothing is saved before you apply.
+                        Fills older PO items first by moving later lot allocations forward. Only lots completed on or after the start date are recalculated; lot and batch totals do not change. Closed (Force Closed) PO items can be reopened to receive allocation again. Nothing is saved before you apply.
                     </div>
                 </div>
 
@@ -242,6 +242,46 @@ const RebalanceAllocationModal = ({
                         </>
                     )}
 
+                    {preview && preview.reopenOptions && preview.reopenOptions.length > 0 && (
+                        <>
+                            <h6 style={sectionTitle}>Reopen closed PO items (optional)</h6>
+                            <div style={{ fontSize: '12px', color: '#6c757d', marginBottom: '6px' }}>
+                                Tick closed PO items that must receive allocation again, e.g. after the manual records were corrected. Their Force Close is cancelled: the item becomes Active and follows the normal fulfilled status again, so Force Close it manually if it must stay closed while unfilled. Press Preview again after changing the selection.
+                            </div>
+                            <div style={{ maxHeight: '160px', overflowY: 'auto', border: '1px solid #dee2e6', borderRadius: '4px' }}>
+                                <table style={tableStyle}>
+                                    <thead><tr style={headRow}>
+                                        <th style={th()}>Reopen</th><th style={th()}>PO</th><th style={th()}>Product</th><th style={th()}>PO Date</th><th style={th()}>Status</th>
+                                        <th style={th({ textAlign: 'right' })}>Fulfilled / PO Qty</th><th style={th({ textAlign: 'right' })}>Unfilled</th><th style={th({ textAlign: 'right' })}>Force Closed Qty</th>
+                                    </tr></thead>
+                                    <tbody>
+                                        {preview.reopenOptions.map((o) => (
+                                            <tr key={o.poDetailId} style={{ borderBottom: '1px solid #e9ecef' }}>
+                                                <td style={td()}>
+                                                    <input
+                                                        type="checkbox" aria-label={`Reopen ${o.poNumber}`} disabled={busy}
+                                                        checked={reopenPoIds.includes(o.poDetailId)} onChange={() => onToggleReopen(o.poDetailId)}
+                                                    />
+                                                </td>
+                                                <td style={td()}>{o.poNumber}</td><td style={td()}>{o.productCode}</td>
+                                                <td style={td({ whiteSpace: 'nowrap' })}>{o.createdAt ? String(o.createdAt).slice(0, 10) : '-'}</td>
+                                                <td style={td({ whiteSpace: 'nowrap' })}>{o.itemStatus}</td>
+                                                <td style={td({ textAlign: 'right', whiteSpace: 'nowrap' })}>{formatQty(o.fulfilledQty)} / {formatQty(o.baseQty)}</td>
+                                                <td style={td({ textAlign: 'right' })}>{formatQty(o.gapQty)}</td>
+                                                <td style={td({ textAlign: 'right' })}>{formatQty(o.forceClosedQty)}</td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                            {previewStale && !(preview.poOptions && preview.poOptions.length > 0) && (
+                                <div style={{ marginTop: '6px', fontSize: '12px', color: '#842029' }}>
+                                    The selection changed. Press Preview again before applying.
+                                </div>
+                            )}
+                        </>
+                    )}
+
                     {fresh && fresh.blockers.length > 0 && (
                         <div style={{ marginTop: '12px', padding: '10px 12px', backgroundColor: '#f8d7da', color: '#842029', borderRadius: '4px', fontSize: '13px' }}>
                             <strong>Cannot rebalance:</strong>
@@ -293,10 +333,13 @@ const RebalanceAllocationModal = ({
                                 <tbody>
                                     {preview.poSummary.map((p) => (
                                         <tr key={p.poDetailId} style={{ borderBottom: '1px solid #e9ecef' }}>
-                                            <td style={td()}>{p.poNumber}{p.excluded ? ' (excluded)' : ''}</td><td style={td()}>{p.productCode}</td>
+                                            <td style={td()}>{p.poNumber}{p.excluded ? ' (excluded)' : ''}{p.reopened ? ' (reopened)' : ''}</td><td style={td()}>{p.productCode}</td>
                                             <td style={td({ textAlign: 'right' })}>{formatQty(p.baseQty)}</td>
                                             <td style={td({ textAlign: 'right', whiteSpace: 'nowrap' })}>{formatQty(p.fulfilledBefore)} &rarr; <strong>{formatQty(p.fulfilledAfter)}</strong></td>
-                                            <td style={td({ whiteSpace: 'nowrap' })}><StatusChange before={p.statusBefore} after={p.statusAfter} /></td>
+                                            <td style={td({ whiteSpace: 'nowrap' })}>
+                                                <StatusChange before={p.statusBefore} after={p.statusAfter} />
+                                                {p.reopened && <div style={{ fontSize: '11px', color: '#6c757d' }}>Item: <StatusChange before={p.itemStatusBefore} after={p.itemStatusAfter} /></div>}
+                                            </td>
                                         </tr>
                                     ))}
                                 </tbody>

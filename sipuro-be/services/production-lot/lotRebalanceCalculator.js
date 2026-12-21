@@ -18,6 +18,12 @@
  * berpindah; total tiap (lot, batch) dan pengiriman (DO, terikat ke lot) tidak berubah. Alokasi di luar jangkauan dan
  * Force Closed pada PO itu tidak disentuh.
  *
+ * PO dibuka kembali (reopenPoIds, "rebalance mundur"): item PO Closed/Partially Closed yang masih punya sisa dapat dipilih. Untuk
+ * perhitungan item itu diperlakukan Active dan alokasi Force Closed-nya Open, sehingga ikut dilepas (lot dalam jangkauan) dan
+ * dihitung ulang seperti alokasi lain; sisa PO terisi lagi menurut FIFO. Alokasi di luar jangkauan tetap pada tempatnya dan
+ * tetap mengurangi kapasitas. Status item dan alokasinya sesudahnya mengikuti kondisi terpenuhi atau tidak seperti biasa.
+ * Hanya baris po_lot_allocations yang berpindah (total tiap (lot, batch) dan pengiriman DO tidak berubah).
+ *
  * Langkah:
  *  1. Edit qty manual (riwayat tanpa upload dan bukan hasil rebalance) dibatalkan dengan record lawan, mis. 500 -> 400
  *     dibatalkan 400 -> 500. Pembatalan harus muat dalam produksi bersih lot/batch dan tidak boleh membuat total lot di
@@ -44,7 +50,7 @@ const {
     lotKey
 } = require('./lotAllocationRules');
 
-const { REVERSAL_TYPE, SHIFT_TYPE } = require('./lotRebalanceTypes');
+const { REVERSAL_TYPE, SHIFT_TYPE, REOPENABLE_DETAIL_STATUSES } = require('./lotRebalanceTypes');
 
 const TRANS_TYPE = Object.freeze({ REVERSAL: REVERSAL_TYPE, SHIFT: SHIFT_TYPE });
 
@@ -62,6 +68,8 @@ const EXCLUDED_DETAIL_STATUS = 'Excluded From Rebalance';
  * @param {Array} input.lots lots (id, lot_number, id_product, actual_completed_datetime, expired_date)
  * @param {Array} input.batches batches (id, batch_number, id_product)
  * @param {Array} input.openPoDetails item PO (bentuk loadProductionLotContext)
+ * @param {Array} input.closedPoDetails item PO Closed/Partially Closed (kandidat dibuka kembali; bentuk sama)
+ * @param {Array<number>} input.reopenPoIds item PO (po_detail_id) yang dibuka kembali oleh rebalance ini
  * @param {Array} input.allProducts
  * @param {Array} input.productMappings pemetaan kode aktif
  * @param {Map} input.manualDeltas allocation id -> jumlah perubahan qty manual bersih
@@ -73,7 +81,8 @@ const EXCLUDED_DETAIL_STATUS = 'Excluded From Rebalance';
  */
 const calculateRebalance = (input) => {
     const {
-        productId, startDate, excludedPoIds = [], allocations = [], lots = [], batches = [], openPoDetails = [], allProducts = [], productMappings = [],
+        productId, startDate, excludedPoIds = [], reopenPoIds = [], allocations: rawAllocations = [], lots = [], batches = [], openPoDetails: rawOpenPoDetails = [],
+        closedPoDetails = [], allProducts = [], productMappings = [],
         manualDeltas = new Map(), netByLotBatch = new Map(), netByLot = new Map(), firstCompleted = new Map(), lotDelivered = new Map(),
         stockCodes = IDENTITY_STOCK_CODES
     } = input;
@@ -81,6 +90,34 @@ const calculateRebalance = (input) => {
     const blockers = [];
     const families = buildFamilyIndex(productMappings);
     const familyIds = new Set(families.familyOf(productId).map(Number));
+
+    // PO dibuka kembali: hanya item Closed/Partially Closed satu keluarga produk, header layak, dan masih punya sisa.
+    const reopenRequested = [...new Set((reopenPoIds || []).map(Number))].sort((x, y) => x - y);
+    const excludedRequested = new Set((excludedPoIds || []).map(Number));
+    const closedById = new Map(closedPoDetails.map((po) => [po.po_detail_id, po]));
+    const isReopenable = (po) => Boolean(po)
+        && REOPENABLE_DETAIL_STATUSES.includes(po.detail_status)
+        && ELIGIBLE_HEADER_STATUSES.includes(po.header_status)
+        && familyIds.has(Number(po.id_product))
+        && num(po.base_qty) - num(po.fulfilled_qty) > 0;
+    const reopenSet = new Set();
+    reopenRequested.forEach((id) => {
+        const po = closedById.get(id);
+        if (!isReopenable(po)) {
+            blockers.push(`PO item ${po ? po.po_number : id} (id ${id}) cannot be reopened: it is not a closed PO item of this product with unfilled quantity.`);
+            return;
+        }
+        if (excludedRequested.has(id)) {
+            blockers.push(`PO item ${po.po_number} (id ${id}) cannot be both reopened and excluded.`);
+            return;
+        }
+        reopenSet.add(id);
+    });
+    // Untuk perhitungan: item dibuka kembali dianggap Active dan alokasi Force Closed-nya Open
+    const openPoDetails = [...rawOpenPoDetails, ...[...reopenSet].map((id) => ({ ...closedById.get(id), detail_status: PO_DETAIL_STATUS.ACTIVE }))];
+    const allocations = rawAllocations.map((a) => (reopenSet.has(a.po_detail_id) && a.status === ALLOCATION_STATUS.FORCE_CLOSED
+        ? { ...a, status: ALLOCATION_STATUS.OPEN }
+        : a));
 
     const productById = new Map(allProducts.map((p) => [Number(p.id_product), p]));
     const lotById = new Map(lots.map((l) => [l.id, l]));
@@ -287,6 +324,13 @@ const calculateRebalance = (input) => {
         || (x.batchNumber < y.batchNumber ? -1 : x.batchNumber > y.batchNumber ? 1 : 0)
         || x.poDetailId - y.poDetailId);
 
+    // Item PO yang dibuka kembali harus ikut berubah alokasinya; kalau tidak, membukanya tidak ada gunanya
+    [...reopenSet].forEach((id) => {
+        if (!changes.some((c) => c.poDetailId === id)) {
+            blockers.push(`Reopening PO item ${poById.get(id).po_number} (id ${id}) would not change any allocation. Untick it or choose an earlier start date.`);
+        }
+    });
+
     // Ringkasan per item PO: qty terpenuhi dan status sebelum/sesudah
     const touchedPos = new Set([...movableByPo.keys(), ...finalByPo.keys()]);
     const statusOf = (fulfilled, base) => (fulfilled >= base ? ALLOCATION_STATUS.CLOSED : ALLOCATION_STATUS.OPEN);
@@ -295,6 +339,7 @@ const calculateRebalance = (input) => {
         const base = num(po.base_qty);
         const before = num(po.fulfilled_qty);
         const after = fulfilledAfterOf(poDetailId);
+        const reopened = reopenSet.has(poDetailId);
         return {
             poDetailId,
             poNumber: po.po_number,
@@ -303,11 +348,14 @@ const calculateRebalance = (input) => {
             baseQty: base,
             fulfilledBefore: before,
             fulfilledAfter: after,
-            statusBefore: statusOf(before, base),
+            statusBefore: reopened ? ALLOCATION_STATUS.FORCE_CLOSED : statusOf(before, base),
             statusAfter: statusOf(after, base),
-            excluded: excludedSet.has(poDetailId)
+            excluded: excludedSet.has(poDetailId),
+            reopened,
+            itemStatusBefore: reopened ? closedById.get(poDetailId).detail_status : PO_DETAIL_STATUS.ACTIVE,
+            itemStatusAfter: PO_DETAIL_STATUS.ACTIVE
         };
-    }).filter((p) => p.fulfilledBefore !== p.fulfilledAfter || p.statusBefore !== p.statusAfter)
+    }).filter((p) => p.reopened || p.fulfilledBefore !== p.fulfilledAfter || p.statusBefore !== p.statusAfter)
         .sort((x, y) => (x.createdAt < y.createdAt ? -1 : x.createdAt > y.createdAt ? 1 : 0) || x.poDetailId - y.poDetailId);
 
     const reversalView = reversals.map((r) => ({
@@ -319,7 +367,7 @@ const calculateRebalance = (input) => {
 
     // Pilihan PO yang bisa diabaikan: item PO aktif satu keluarga produk yang punya alokasi dalam jangkauan atau masih punya sisa
     const poOptions = openPoDetails
-        .filter((po) => activePoIds.has(po.po_detail_id) && familyIds.has(Number(po.id_product)))
+        .filter((po) => activePoIds.has(po.po_detail_id) && familyIds.has(Number(po.id_product)) && !reopenSet.has(po.po_detail_id))
         .filter((po) => num(movableByPo.get(po.po_detail_id)) > 0 || num(po.base_qty) - num(po.fulfilled_qty) > 0)
         .map((po) => ({
             poDetailId: po.po_detail_id,
@@ -330,6 +378,27 @@ const calculateRebalance = (input) => {
             fulfilledQty: num(po.fulfilled_qty),
             scopeAllocatedQty: num(movableByPo.get(po.po_detail_id)),
             excluded: excludedSet.has(po.po_detail_id)
+        }))
+        .sort((x, y) => (x.createdAt < y.createdAt ? -1 : x.createdAt > y.createdAt ? 1 : 0) || x.poDetailId - y.poDetailId);
+
+    // Pilihan PO yang bisa dibuka kembali: item Closed/Partially Closed yang masih punya sisa
+    const forceClosedByPo = new Map();
+    rawAllocations.filter((a) => a.status === ALLOCATION_STATUS.FORCE_CLOSED).forEach((a) => {
+        forceClosedByPo.set(a.po_detail_id, num(forceClosedByPo.get(a.po_detail_id)) + num(a.allocated_qty));
+    });
+    const reopenOptions = closedPoDetails
+        .filter(isReopenable)
+        .map((po) => ({
+            poDetailId: po.po_detail_id,
+            poNumber: po.po_number,
+            productCode: po.product_code,
+            createdAt: po.created_at,
+            itemStatus: po.detail_status,
+            baseQty: num(po.base_qty),
+            fulfilledQty: num(po.fulfilled_qty),
+            gapQty: num(po.base_qty) - num(po.fulfilled_qty),
+            forceClosedQty: num(forceClosedByPo.get(po.po_detail_id)),
+            reopen: reopenSet.has(po.po_detail_id)
         }))
         .sort((x, y) => (x.createdAt < y.createdAt ? -1 : x.createdAt > y.createdAt ? 1 : 0) || x.poDetailId - y.poDetailId);
 
@@ -344,7 +413,9 @@ const calculateRebalance = (input) => {
         productId,
         scope,
         excludedPoIds: [...excludedSet].sort((x, y) => x - y),
+        reopenPoIds: reopenRequested,
         poOptions,
+        reopenOptions,
         blockers,
         reversals: reversalView,
         changes,
@@ -359,6 +430,7 @@ const computeRebalanceFingerprint = (calculation) => {
         productId: calculation.productId,
         startDate: calculation.scope.startDate,
         excluded: calculation.excludedPoIds,
+        reopen: calculation.reopenPoIds,
         blockers: calculation.blockers,
         changes: calculation.changes.map((c) => [c.poDetailId, c.lotId, c.batchId, c.currentQty, c.qtyAfterReversal, c.finalQty]),
         reversals: calculation.reversals.map((r) => [r.allocationId, r.manualDelta])

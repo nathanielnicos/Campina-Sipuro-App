@@ -69,6 +69,8 @@ const ProductionLotHeader = ({ onSuccessSave }) => {
                 onStartDateChange={rebalance.handleStartDateChange}
                 excludedPoIds={rebalance.excludedPoIds}
                 onTogglePo={rebalance.handleTogglePo}
+                reopenPoIds={rebalance.reopenPoIds}
+                onToggleReopen={rebalance.handleToggleReopen}
                 previewStale={rebalance.previewStale}
                 preview={rebalance.preview}
                 reason={rebalance.reason}

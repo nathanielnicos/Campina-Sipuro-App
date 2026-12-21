@@ -22,6 +22,8 @@ const connection = {
 const fakeDb = { getConnection: async () => connection };
 
 const calls = [];
+const defaultCommitResult = { changedAllocationCount: 3, reversedManualEditCount: 0, poItemStatusChangeCount: 1 };
+let commitResult = defaultCommitResult;
 const originalLoad = Module._load;
 Module._load = function patched(request) {
     if (request.endsWith('/config/db')) return { sipuroDb: fakeDb };
@@ -33,7 +35,7 @@ require.cache[svcPath].exports = {
     ...realSvc,
     listRebalanceProducts: async () => [{ id_product: 1, product_code: 'P1', product_name: 'Produk 1' }],
     previewRebalance: async (db, args) => { calls.push(['preview', args]); return { canApply: true, fingerprint: 'f' }; },
-    commitRebalance: async (conn, args) => { calls.push(['commit', args]); return { changedAllocationCount: 3, reversedManualEditCount: 0, poItemStatusChangeCount: 1 }; }
+    commitRebalance: async (conn, args) => { calls.push(['commit', args]); return commitResult; }
 };
 const { listAllocationRebalanceProducts, previewAllocationRebalance, commitAllocationRebalance } = require('../../controllers/production-lot/allocation/lotRebalanceController');
 
@@ -50,7 +52,7 @@ test('pratinjau: memakai sipuroDb tanpa transaksi', async () => {
     const res = makeRes();
     await previewAllocationRebalance({ body: { productId: 3, startDate: '2025-08-01' }, user: { id: 1 } }, res);
     assert.equal(res.code, 200);
-    assert.deepEqual(calls[0], ['preview', { productId: 3, startDate: '2025-08-01', excludedPoIds: [] }]);
+    assert.deepEqual(calls[0], ['preview', { productId: 3, startDate: '2025-08-01', excludedPoIds: [], reopenPoIds: [] }]);
     assert.ok(!events.some((e) => e[0] === 'begin'));
 });
 
@@ -76,7 +78,7 @@ test('commit: berjalan di transaksi ber-lock dengan pelaku dari token', async ()
     await commitAllocationRebalance({ body: { productId: 3, startDate: '2025-08-01', fingerprint: FP, reason: 'fix hole', userId: 999 }, user: { id: 7 } }, res);
     assert.equal(res.code, 200);
     assert.equal(res.body.success, true);
-    assert.deepEqual(calls[0], ['commit', { productId: 3, startDate: '2025-08-01', excludedPoIds: [], fingerprint: FP, reason: 'fix hole', userId: 7 }]);
+    assert.deepEqual(calls[0], ['commit', { productId: 3, startDate: '2025-08-01', excludedPoIds: [], reopenPoIds: [], fingerprint: FP, reason: 'fix hole', userId: 7 }]);
     const kinds = events.map((e) => e[0]);
     assert.ok(kinds.indexOf('begin') < kinds.indexOf('commit'));
     assert.ok(kinds.includes('release'));
@@ -122,12 +124,12 @@ test('pratinjau dan commit: PO diabaikan diteruskan terurut; yang tidak valid ->
     let res = makeRes();
     await previewAllocationRebalance({ body: { productId: 3, startDate: '2025-08-01', excludedPoIds: [6, '5', 6] }, user: { id: 1 } }, res);
     assert.equal(res.code, 200);
-    assert.deepEqual(calls[0], ['preview', { productId: 3, startDate: '2025-08-01', excludedPoIds: [5, 6] }]);
+    assert.deepEqual(calls[0], ['preview', { productId: 3, startDate: '2025-08-01', excludedPoIds: [5, 6], reopenPoIds: [] }]);
 
     res = makeRes();
     await commitAllocationRebalance({ body: { productId: 3, startDate: '2025-08-01', excludedPoIds: [6], fingerprint: FP, reason: 'ok' }, user: { id: 7 } }, res);
     assert.equal(res.code, 200);
-    assert.deepEqual(calls[1], ['commit', { productId: 3, startDate: '2025-08-01', excludedPoIds: [6], fingerprint: FP, reason: 'ok', userId: 7 }]);
+    assert.deepEqual(calls[1], ['commit', { productId: 3, startDate: '2025-08-01', excludedPoIds: [6], reopenPoIds: [], fingerprint: FP, reason: 'ok', userId: 7 }]);
 
     for (const excludedPoIds of ['x', [0], ['a']]) {
         calls.length = 0;
@@ -135,5 +137,39 @@ test('pratinjau dan commit: PO diabaikan diteruskan terurut; yang tidak valid ->
         await previewAllocationRebalance({ body: { productId: 3, startDate: '2025-08-01', excludedPoIds }, user: { id: 1 } }, res);
         assert.equal(res.code, 400);
         assert.equal(calls.length, 0);
+    }
+});
+
+test('pratinjau dan commit: PO dibuka kembali diteruskan terurut; yang tidak valid -> 400', async () => {
+    events = []; calls.length = 0; lockAcquired = 1;
+    let res = makeRes();
+    await previewAllocationRebalance({ body: { productId: 3, startDate: '2025-08-01', reopenPoIds: [9, '4', 9] }, user: { id: 1 } }, res);
+    assert.equal(res.code, 200);
+    assert.deepEqual(calls[0], ['preview', { productId: 3, startDate: '2025-08-01', excludedPoIds: [], reopenPoIds: [4, 9] }]);
+
+    res = makeRes();
+    await commitAllocationRebalance({ body: { productId: 3, startDate: '2025-08-01', reopenPoIds: [4], fingerprint: FP, reason: 'ok' }, user: { id: 7 } }, res);
+    assert.equal(res.code, 200);
+    assert.deepEqual(calls[1], ['commit', { productId: 3, startDate: '2025-08-01', excludedPoIds: [], reopenPoIds: [4], fingerprint: FP, reason: 'ok', userId: 7 }]);
+
+    for (const reopenPoIds of ['x', [0], ['a'], [1.5]]) {
+        calls.length = 0;
+        res = makeRes();
+        await previewAllocationRebalance({ body: { productId: 3, startDate: '2025-08-01', reopenPoIds }, user: { id: 1 } }, res);
+        assert.equal(res.code, 400);
+        assert.equal(calls.length, 0);
+    }
+});
+
+test('commit: pesan memuat jumlah item PO yang dibuka kembali', async () => {
+    events = []; calls.length = 0; lockAcquired = 1;
+    commitResult = { changedAllocationCount: 4, reversedManualEditCount: 0, poItemStatusChangeCount: 2, reopenedPoItemCount: 1 };
+    try {
+        const res = makeRes();
+        await commitAllocationRebalance({ body: { productId: 3, startDate: '2025-08-01', reopenPoIds: [4], fingerprint: FP, reason: 'ok' }, user: { id: 7 } }, res);
+        assert.equal(res.code, 200);
+        assert.equal(res.body.message, 'Allocation rebalanced: 4 allocation(s) updated. 1 PO item(s) reopened.');
+    } finally {
+        commitResult = defaultCommitResult;
     }
 });

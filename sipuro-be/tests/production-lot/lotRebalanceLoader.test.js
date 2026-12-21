@@ -7,7 +7,7 @@ const path = require('path');
 
 const originalLoad = Module._load;
 Module._load = function patched(request) {
-    if (request === './lotContextLoader') return { fetchPoDetails: async (q, where, params) => { poCalls.push([where, params]); return where.startsWith('d.id_product') ? [{ po_detail_id: 1 }] : [{ po_detail_id: 9 }]; } };
+    if (request === './lotContextLoader') return { fetchPoDetails: async (q, where, params, statuses) => { poCalls.push([where, params, statuses]); if (statuses) return [{ po_detail_id: 5 }]; return where.startsWith('d.id_product') ? [{ po_detail_id: 1 }] : [{ po_detail_id: 9 }]; } };
     if (request === '../delivery-order/deliveryOrderTotals') return { fetchLotStock: async (q, nums, opts) => { stockCalls.push(nums); stockOpts.push(opts); return { delivered: new Map([['k', 9]]), netDelivered: new Map([['k', 5]]) }; } };
     return originalLoad.apply(this, arguments);
 };
@@ -53,6 +53,10 @@ test('memuat keluarga kode, produksi bersih, tanggal selesai, edit manual dan qt
     // item PO: keluarga produk, lalu PO yang memegang alokasi tetapi belum termuat
     assert.deepEqual(poCalls[0][1], [[1, 2]]);
     assert.deepEqual(r.openPoDetails.map((p) => p.po_detail_id), [1, 9]);
+    // item PO yang sudah ditutup dimuat terpisah (kandidat dibuka kembali), hanya berstatus Closed / Partially Closed
+    assert.deepEqual(r.closedPoDetails.map((p) => p.po_detail_id), [5]);
+    assert.deepEqual(poCalls[2][2], ['Closed', 'Partially Closed']);
+    assert.equal(poCalls[0][2], undefined);
     assert.ok(sqls.every((s) => !/FOR UPDATE/.test(s)));
 });
 
@@ -62,6 +66,8 @@ test('forUpdate mengunci item PO lalu alokasi', async () => {
     const poLock = sqls.findIndex((s) => /FROM po_details d/.test(s) && /FOR UPDATE/.test(s));
     const allocLock = sqls.findIndex((s) => /FROM po_lot_allocations/.test(s) && /FOR UPDATE/.test(s));
     assert.ok(poLock >= 0 && allocLock > poLock);
+    // item yang sudah ditutup ikut dikunci karena bisa dibuka kembali
+    assert.match(sqls[poLock], /d\.status IN/);
 });
 
 test('log edit manual: jenis manual/pembatalan, dan riwayat lama tanpa jenis', async () => {

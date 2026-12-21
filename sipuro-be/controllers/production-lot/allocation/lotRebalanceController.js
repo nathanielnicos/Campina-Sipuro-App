@@ -6,6 +6,7 @@ const {
     parseProductId,
     parseStartDate,
     parseExcludedPoIds,
+    parseReopenPoIds,
     parseFingerprint,
     parseReason,
     listRebalanceProducts,
@@ -37,7 +38,8 @@ exports.previewAllocationRebalance = async (req, res) => {
         const productId = parseProductId(body.productId);
         const startDate = parseStartDate(body.startDate);
         const excludedPoIds = parseExcludedPoIds(body.excludedPoIds);
-        const data = await previewRebalance(sipuroDb, { productId, startDate, excludedPoIds });
+        const reopenPoIds = parseReopenPoIds(body.reopenPoIds);
+        const data = await previewRebalance(sipuroDb, { productId, startDate, excludedPoIds, reopenPoIds });
         return res.status(200).json({ success: true, data });
     } catch (error) {
         return sendControllerError(res, error, {
@@ -56,18 +58,19 @@ exports.commitAllocationRebalance = async (req, res) => {
         const productId = parseProductId(body.productId);
         const startDate = parseStartDate(body.startDate);
         const excludedPoIds = parseExcludedPoIds(body.excludedPoIds);
+        const reopenPoIds = parseReopenPoIds(body.reopenPoIds);
         const fingerprint = parseFingerprint(body.fingerprint);
         const reason = parseReason(body.reason);
         const userId = parseActorId(req);
 
         const data = await runInLockedTransaction(sipuroDb, async (connection) => {
             await assertActorExists(connection, userId);
-            return commitRebalance(connection, { productId, startDate, excludedPoIds, fingerprint, reason, userId });
+            return commitRebalance(connection, { productId, startDate, excludedPoIds, reopenPoIds, fingerprint, reason, userId });
         });
 
         return res.status(200).json({
             success: true,
-            message: `Allocation rebalanced: ${data.changedAllocationCount} allocation(s) updated.`,
+            message: `Allocation rebalanced: ${data.changedAllocationCount} allocation(s) updated.${data.reopenedPoItemCount > 0 ? ` ${data.reopenedPoItemCount} PO item(s) reopened.` : ''}`,
             data
         });
     } catch (error) {

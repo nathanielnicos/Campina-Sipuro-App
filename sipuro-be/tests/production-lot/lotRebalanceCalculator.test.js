@@ -274,3 +274,97 @@ test('sidik jari ikut memuat PO yang diabaikan', () => {
     const b = computeRebalanceFingerprint(calculateRebalance(base({ openPoDetails: four(), excludedPoIds: [1] })));
     assert.notEqual(a, b);
 });
+
+// ---------- PO dibuka kembali (rebalance mundur) ----------
+
+// Sama dengan lubang di PO1, tetapi PO1 sudah di-force close: item Partially Closed, alokasinya Force Closed
+const closedPo1 = (over = {}) => po(1, '2026-01-01 08:00:00', { fulfilled_qty: 60, detail_status: 'Partially Closed', ...over });
+const forceClosedCase = (over = {}) => base({
+    allocations: [alloc(1, 1, 1, 11, 60, 'Force Closed'), alloc(2, 2, 2, 12, 100, 'Closed'), alloc(3, 3, 3, 13, 100, 'Closed')],
+    openPoDetails: [pos([60, 100, 100])[1], pos([60, 100, 100])[2]],
+    closedPoDetails: [closedPo1()],
+    ...over
+});
+
+test('tanpa membuka PO: PO yang di-force close tidak disentuh dan tidak menerima alokasi', () => {
+    const r = calculateRebalance(forceClosedCase());
+    assert.deepEqual(r.blockers, []);
+    assert.equal(r.noChange, true);
+    assert.deepEqual(r.reopenPoIds, []);
+    // pilihan dibuka kembali tersedia, tetapi belum dipilih
+    assert.deepEqual(r.reopenOptions.map((o) => [o.poNumber, o.itemStatus, o.gapQty, o.forceClosedQty, o.reopen]), [['PO1', 'Partially Closed', 40, 60, false]]);
+});
+
+test('PO dibuka kembali: sisa terisi dari alokasi sesudahnya, status mengikuti terpenuhi atau tidak', () => {
+    const r = calculateRebalance(forceClosedCase({ reopenPoIds: [1] }));
+    assert.deepEqual(r.blockers, []);
+    assert.deepEqual(shape(r), [['PO1', 'B', 0, 40], ['PO2', 'B', 100, 60], ['PO2', 'C', 0, 40], ['PO3', 'C', 100, 60]]);
+    assert.equal(r.canApply, true);
+    // alokasi lot A (Force Closed, tidak berubah qty-nya) tidak muncul sebagai perubahan
+    assert.ok(!r.changes.some((c) => c.lotNumber === 'A'));
+    const s1 = r.poSummary.find((p) => p.poNumber === 'PO1');
+    assert.deepEqual([s1.fulfilledBefore, s1.fulfilledAfter, s1.statusBefore, s1.statusAfter, s1.reopened, s1.itemStatusBefore, s1.itemStatusAfter],
+        [60, 100, 'Force Closed', 'Closed', true, 'Partially Closed', 'Active']);
+    assert.equal(r.poSummary.find((p) => p.poNumber === 'PO3').statusAfter, 'Open');
+    // total tiap lot tidak berubah (tidak berurusan dengan DO)
+    const totalOf = (lot) => r.changes.filter((c) => c.lotNumber === lot).reduce((s, c) => s + c.finalQty - c.currentQty, 0);
+    assert.deepEqual(['A', 'B', 'C'].map(totalOf), [0, 0, 0]);
+    assert.deepEqual(r.reopenPoIds, [1]);
+    assert.equal(r.reopenOptions[0].reopen, true);
+    assert.ok(!r.poOptions.some((o) => o.poDetailId === 1));
+});
+
+test('PO dibuka kembali tetapi masih belum penuh: tetap terbuka (perlu Force Close manual lagi)', () => {
+    // lot B hanya 25 yang tersisa untuk menutup lubang 40 -> PO1 menjadi 85 dari 100
+    const r = calculateRebalance(forceClosedCase({
+        allocations: [alloc(1, 1, 1, 11, 60, 'Force Closed'), alloc(2, 2, 2, 12, 25), alloc(3, 3, 3, 13, 0, 'Closed')],
+        openPoDetails: [po(2, '2026-01-02 08:00:00', { fulfilled_qty: 25 }), po(3, '2026-01-03 08:00:00', { fulfilled_qty: 0 })],
+        netByLotBatch: new Map([[lotBatchKey(1, 11), 60], [lotBatchKey(2, 12), 25], [lotBatchKey(3, 13), 0]]),
+        netByLot: new Map([[1, 60], [2, 25], [3, 0]]),
+        reopenPoIds: [1]
+    }));
+    assert.deepEqual(r.blockers, []);
+    assert.deepEqual(shape(r), [['PO1', 'B', 0, 25], ['PO2', 'B', 25, 0]]);
+    const s1 = r.poSummary.find((p) => p.poNumber === 'PO1');
+    assert.deepEqual([s1.fulfilledAfter, s1.statusAfter, s1.itemStatusAfter], [85, 'Open', 'Active']);
+});
+
+test('PO dibuka kembali: alokasi lot di luar jangkauan tetap, tetapi tetap mengurangi kapasitas', () => {
+    const r = calculateRebalance(forceClosedCase({ reopenPoIds: [1], startDate: '2026-02-02' }));
+    assert.deepEqual(r.blockers, []);
+    assert.ok(!r.changes.some((c) => c.lotNumber === 'A'));
+    assert.deepEqual(shape(r), [['PO1', 'B', 0, 40], ['PO2', 'B', 100, 60], ['PO2', 'C', 0, 40], ['PO3', 'C', 100, 60]]);
+    assert.equal(r.poSummary.find((p) => p.poNumber === 'PO1').fulfilledAfter, 100);
+});
+
+test('PO dibuka kembali tanpa perubahan alokasi: penghalang', () => {
+    // tidak ada lot di dalam jangkauan yang bisa mengisi PO1
+    const r = calculateRebalance(forceClosedCase({ reopenPoIds: [1], startDate: '2026-02-04' }));
+    assert.equal(r.canApply, false);
+    assert.equal(r.noChange, false);
+    assert.ok(r.blockers.some((b) => /Reopening PO item PO1 .* would not change any allocation/.test(b)));
+});
+
+test('PO dibuka kembali yang tidak valid: bukan item tertutup, sudah penuh, atau juga diabaikan -> penghalang', () => {
+    // id 99 tidak dikenal, id 2 adalah item aktif (bukan tertutup)
+    let r = calculateRebalance(forceClosedCase({ reopenPoIds: [99, 2] }));
+    assert.equal(r.blockers.filter((b) => /cannot be reopened/.test(b)).length, 2);
+    // item tertutup yang sudah penuh tidak bisa dibuka kembali dan tidak ditawarkan
+    r = calculateRebalance(forceClosedCase({ closedPoDetails: [closedPo1({ fulfilled_qty: 100 })], reopenPoIds: [1] }));
+    assert.ok(r.blockers.some((b) => /PO1 \(id 1\) cannot be reopened/.test(b)));
+    assert.deepEqual(r.reopenOptions, []);
+    // header tidak layak (mis. Rejected) tidak bisa dibuka kembali
+    r = calculateRebalance(forceClosedCase({ closedPoDetails: [closedPo1({ header_status: 'Rejected' })], reopenPoIds: [1] }));
+    assert.ok(r.blockers.some((b) => /cannot be reopened/.test(b)));
+    // dibuka sekaligus diabaikan
+    r = calculateRebalance(forceClosedCase({ reopenPoIds: [1], excludedPoIds: [1] }));
+    assert.ok(r.blockers.some((b) => /cannot be both reopened and excluded/.test(b)));
+    assert.equal(r.canApply, false);
+});
+
+test('sidik jari ikut memuat PO yang dibuka kembali', () => {
+    const a = computeRebalanceFingerprint(calculateRebalance(forceClosedCase()));
+    const b = computeRebalanceFingerprint(calculateRebalance(forceClosedCase({ reopenPoIds: [1] })));
+    assert.notEqual(a, b);
+    assert.equal(b, computeRebalanceFingerprint(calculateRebalance(forceClosedCase({ reopenPoIds: [1, 1] }))));
+});

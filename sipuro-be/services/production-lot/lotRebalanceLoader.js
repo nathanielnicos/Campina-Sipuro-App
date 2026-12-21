@@ -13,7 +13,7 @@ const { buildStockCodeResolver } = require('../product-code-mapping/stockFamilyK
 const { fetchPoDetails } = require('./lotContextLoader');
 const { ELIGIBLE_DETAIL_STATUSES, lotBatchKey } = require('./lotAllocationRules');
 const { NOT_DELETED_SQL } = require('../purchase-order/openItemRules');
-const { MANUAL_ADJUSTMENT_TYPE, REVERSAL_TYPE } = require('./lotRebalanceTypes');
+const { MANUAL_ADJUSTMENT_TYPE, REVERSAL_TYPE, REOPENABLE_DETAIL_STATUSES } = require('./lotRebalanceTypes');
 
 const COLLATE = 'COLLATE utf8mb4_unicode_ci';
 const SIGNED_QTY = "CASE WHEN t.direction = 'OUT' THEN -d.qty_pac ELSE d.qty_pac END";
@@ -48,7 +48,7 @@ const loadRebalanceInput = async (queryable, productId, { forUpdate = false } = 
             `SELECT d.po_detail_id FROM po_details d
              WHERE d.id_product IN (?) AND ${NOT_DELETED_SQL} AND d.status IN (?)
              ORDER BY d.po_detail_id FOR UPDATE`,
-            [familyIds, ELIGIBLE_DETAIL_STATUSES]
+            [familyIds, [...ELIGIBLE_DETAIL_STATUSES, ...REOPENABLE_DETAIL_STATUSES]]
         );
     }
 
@@ -75,6 +75,9 @@ const loadRebalanceInput = async (queryable, productId, { forUpdate = false } = 
     for (const part of chunk(extraIds, 500)) {
         openPoDetails.push(...await fetchPoDetails(queryable, 'd.po_detail_id IN (?)', [part]));
     }
+
+    // Item PO yang sudah ditutup (Closed / Partially Closed): kandidat untuk dibuka kembali lewat rebalance
+    const closedPoDetails = await fetchPoDetails(queryable, 'd.id_product IN (?)', [familyIds], REOPENABLE_DETAIL_STATUSES);
 
     // Produksi bersih per (lot, batch) dan per lot, serta tanggal selesai pertama per (lot, batch)
     const netByLotBatch = new Map();
@@ -135,7 +138,7 @@ const loadRebalanceInput = async (queryable, productId, { forUpdate = false } = 
 
     return {
         productId: Number(productId),
-        allocations, lots, batches, openPoDetails, allProducts, productMappings,
+        allocations, lots, batches, openPoDetails, closedPoDetails, allProducts, productMappings,
         manualDeltas, netByLotBatch, netByLot, firstCompleted, lotDelivered, stockCodes
     };
 };
