@@ -51,7 +51,9 @@ const shapeView = (scope, settings) => ({
         key: field.key,
         label: field.label,
         column: settings.columns[field.key],
-        defaultColumn: field.column
+        defaultColumn: field.column,
+        // Hanya kolom khusus ledger yang membawa penanda ini (tampilan Setting mengelompokkannya)
+        ...(field.ledgerOnly ? { ledgerOnly: true } : {})
     })),
     defaults: { startRow: defaultSettings(scope).startRow, timestampCell: defaultSettings(scope).timestampCell }
 });

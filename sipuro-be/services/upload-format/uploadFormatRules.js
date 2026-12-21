@@ -11,10 +11,15 @@
  * Nilai bawaan = format laporan RORCWMS06 terbaru (tarikan 10 Nov 2026): Trans Date B, Item C, Doc Source E, Trans Type J,
  * Lot Num K, Status L, Exp Date P, Qty In Q, Qty Out T, Shipment Num. Z; timestamp di I1; data mulai baris 7
  * (baris judul total/grup di antara data tidak punya Trans Type sehingga dilewati). Bila format berubah lagi, ubah di Setting.
+ *
+ * Scope LOT juga memuat kolom khusus ledger stok WMS06 (From/To Sub, Current Sub, Pallet, Qty Default, dst.): semua kolom laporan
+ * disimpan ke ledger sehingga semuanya dipetakan manual di sini. Daftar kolom ledger berasal dari wms-ledger/ledgerRules (satu sumber);
+ * field yang sudah dipakai produksi lot (9 pertama) tidak diulang. Kolom khusus ledger diberi penanda ledgerOnly.
  */
 
 const { SCOPE, QTY_COLUMN } = require('../upload-trans-type/uploadTransTypeRules');
 const { columnToIndex, indexToColumn, parseCellAddress } = require('../../utils/excelColumns');
+const { FIELDS: LEDGER_FIELDS } = require('../wms-ledger/ledgerRules');
 
 const DEFAULT_START_ROW = 7;
 const DEFAULT_TIMESTAMP_CELL = 'I1';
@@ -22,18 +27,26 @@ const MAX_START_ROW = 1000;
 const MAX_COLUMN_INDEX = columnToIndex('ZZ');
 const MAX_TIMESTAMP_ROW = MAX_START_ROW;
 
+const LOT_BASE_FIELDS = [
+    { key: 'TRANS_TYPE', label: 'Trans Type', column: 'J' },
+    { key: 'STATUS', label: 'Status', column: 'L' },
+    { key: 'TRANS_DATE', label: 'Trans Date', column: 'B' },
+    { key: 'ITEM', label: 'Item', column: 'C' },
+    { key: 'DOC_SOURCE', label: 'Doc Source', column: 'E' },
+    { key: 'LOT_NUMBER', label: 'Lot Num', column: 'K' },
+    { key: 'EXP_DATE', label: 'Exp Date', column: 'P' },
+    { key: 'QTY_IN', label: 'Qty In (Primary)', column: indexToColumn(QTY_COLUMN.IN) },
+    { key: 'QTY_OUT', label: 'Qty Out (Primary)', column: indexToColumn(QTY_COLUMN.OUT) }
+];
+
+// Kolom ledger yang belum dipakai produksi lot, urutan mengikuti ledgerRules
+const LOT_BASE_KEYS = new Set(LOT_BASE_FIELDS.map((f) => f.key));
+const LOT_LEDGER_ONLY_FIELDS = LEDGER_FIELDS
+    .filter((f) => !LOT_BASE_KEYS.has(f.key))
+    .map((f) => ({ key: f.key, label: f.label, column: f.defaultColumn, ledgerOnly: true }));
+
 const FIELDS = Object.freeze({
-    [SCOPE.LOT]: Object.freeze([
-        { key: 'TRANS_TYPE', label: 'Trans Type', column: 'J' },
-        { key: 'STATUS', label: 'Status', column: 'L' },
-        { key: 'TRANS_DATE', label: 'Trans Date', column: 'B' },
-        { key: 'ITEM', label: 'Item', column: 'C' },
-        { key: 'DOC_SOURCE', label: 'Doc Source', column: 'E' },
-        { key: 'LOT_NUMBER', label: 'Lot Num', column: 'K' },
-        { key: 'EXP_DATE', label: 'Exp Date', column: 'P' },
-        { key: 'QTY_IN', label: 'Qty In (Primary)', column: indexToColumn(QTY_COLUMN.IN) },
-        { key: 'QTY_OUT', label: 'Qty Out (Primary)', column: indexToColumn(QTY_COLUMN.OUT) }
-    ]),
+    [SCOPE.LOT]: Object.freeze([...LOT_BASE_FIELDS, ...LOT_LEDGER_ONLY_FIELDS]),
     [SCOPE.DO]: Object.freeze([
         { key: 'TRANS_TYPE', label: 'Trans Type', column: 'J' },
         { key: 'STATUS', label: 'Status', column: 'L' },
