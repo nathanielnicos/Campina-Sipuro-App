@@ -5,6 +5,7 @@ import {
 } from '../../api/doApi';
 import { useGlobalModal } from '../../../../shared/context/ModalContext';
 import { formatQty } from '../../../../shared/utils/formatters';
+import { ledgerHasWork, describeLedgerSave, describeLedgerOnlySave } from '../../../../shared/utils/ledgerPreview';
 
 export const useUploadDo = ({ onSuccessSave }) => {
     // Context Modal Global
@@ -86,7 +87,7 @@ export const useUploadDo = ({ onSuccessSave }) => {
     };
 
     // Fungsi internal untuk eksekusi penyimpanan setelah konfirmasi disetujui.
-    const executeConfirmSave = async () => {
+    const executeConfirmSave = async (options = {}) => {
         if (savingRef.current) return;
 
         const fileToCommit = previewFileRef.current;
@@ -106,6 +107,8 @@ export const useUploadDo = ({ onSuccessSave }) => {
             const payload = new FormData();
             payload.append('file', fileToCommit);
             payload.append('fingerprint', previewData.fingerprint || '');
+            // Pilihan untuk perubahan Exp Date di ledger stok; hanya dibaca server bila ledger aktif
+            if (options.ledgerExpDate) payload.append('ledgerExpDate', options.ledgerExpDate);
 
             const res = await confirmDeliveryOrderApi(payload);
 
@@ -136,7 +139,9 @@ export const useUploadDo = ({ onSuccessSave }) => {
         }
     };
 
-    const handleConfirmSave = async () => {
+    // options: { ledgerExpDate } dari modal preview (klik pada tombol tanpa argumen ini tetap aman)
+    const handleConfirmSave = async (options) => {
+        const choice = options && typeof options.ledgerExpDate === 'string' ? options.ledgerExpDate : '';
         if (!previewData || savingRef.current) return;
 
         // Guard Tambahan: Jika file reupload, hentikan proses simpan
@@ -149,8 +154,8 @@ export const useUploadDo = ({ onSuccessSave }) => {
             return;
         }
 
-        // Server menentukan apakah ada alokasi yang bisa disimpan
-        if (!previewData.canSave) {
+        // Server menentukan apakah ada data yang bisa disimpan; ledger stok (bila aktif) juga dihitung
+        if (!previewData.canSave && !ledgerHasWork(previewData.ledger, choice)) {
             showAlert({
                 type: 'warning',
                 title: 'No Data',
@@ -167,9 +172,11 @@ export const useUploadDo = ({ onSuccessSave }) => {
 
         showConfirm({
             title: 'Confirm Save Delivery Order',
-            message: `Save ${doLines.length} DO line(s) (${formatQty(doQty)} pcs) and ${returnLines.length} return line(s) (${formatQty(returnQty)} pcs) from ${rowCount} Excel row(s)?`,
+            message: previewData.canSave
+                ? `Save ${doLines.length} DO line(s) (${formatQty(doQty)} pcs) and ${returnLines.length} return line(s) (${formatQty(returnQty)} pcs) from ${rowCount} Excel row(s)?${describeLedgerSave(previewData.ledger, choice)}`
+                : describeLedgerOnlySave(previewData.ledger, choice),
             confirmText: 'Save',
-            onConfirm: () => executeConfirmSave()
+            onConfirm: () => executeConfirmSave({ ledgerExpDate: choice })
         });
     };
 

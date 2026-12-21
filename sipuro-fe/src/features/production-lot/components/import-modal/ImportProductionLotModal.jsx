@@ -4,6 +4,8 @@ import ValidDataTab from './ValidDataTab';
 import RawDataTab from './RawDataTab';
 import SkippedPoTab from './SkippedPoTab';
 import UploadSkippedNotice from '../../../../shared/components/upload/UploadSkippedNotice';
+import LedgerPreviewPanel from '../../../../shared/components/upload/LedgerPreviewPanel';
+import { ledgerHasWork, isExpDateChoiceMissing } from '../../../../shared/utils/ledgerPreview';
 
 const ImportProductionLotModal = ({
     show,
@@ -17,10 +19,13 @@ const ImportProductionLotModal = ({
     const [dataChangedAck, setDataChangedAck] = useState(false);
     // Centang setuju untuk alokasi lot baru ke PO lama yang terlompati; juga direset setiap ada hasil preview baru
     const [skippedPoAck, setSkippedPoAck] = useState(false);
+    // Pilihan untuk perubahan Exp Date di ledger stok ('apply' atau 'skip'); kosong = belum dipilih; direset setiap ada preview baru
+    const [ledgerExpDate, setLedgerExpDate] = useState('');
 
     useEffect(() => {
         setDataChangedAck(false);
         setSkippedPoAck(false);
+        setLedgerExpDate('');
     }, [parsedData]);
 
     if (!show || !parsedData) return null;
@@ -94,9 +99,13 @@ const ImportProductionLotModal = ({
     // Save hanya aktif jika ada minimal satu lot yang teralokasi (canSave dari server), file belum pernah diupload, dan tidak sedang menyimpan
     const hasDataChanged = dataChangedRows.length > 0;
     const hasSkippedPo = skippedPoWarnings.length > 0;
-    const isSaveDisabled = loading || parsedData.isReupload || !parsedData.canSave
+    // Bila ledger stok aktif, Save juga boleh jalan walau tidak ada alokasi baru asalkan ledger punya baris baru atau perubahan
+    const ledger = parsedData.ledger || null;
+    const canSaveAnything = parsedData.canSave || ledgerHasWork(ledger, ledgerExpDate);
+    const isSaveDisabled = loading || parsedData.isReupload || !canSaveAnything
         || (hasDataChanged && !dataChangedAck)
-        || (hasSkippedPo && !skippedPoAck);
+        || (hasSkippedPo && !skippedPoAck)
+        || isExpDateChoiceMissing(ledger, ledgerExpDate);
 
     return (
         <div style={{
@@ -262,6 +271,13 @@ const ImportProductionLotModal = ({
                         skippedTransTypes={parsedData.skippedTransTypes}
                     />
 
+                    <LedgerPreviewPanel
+                        ledger={ledger}
+                        expDateChoice={ledgerExpDate}
+                        onExpDateChoiceChange={setLedgerExpDate}
+                        disabled={loading}
+                    />
+
                     <div style={{
                         backgroundColor: currentConfig.alertBg,
                         color: currentConfig.alertColor,
@@ -353,7 +369,7 @@ const ImportProductionLotModal = ({
                     </button>
                     <button
                         type="button"
-                        onClick={onConfirmImport}
+                        onClick={() => onConfirmImport({ ledgerExpDate })}
                         disabled={isSaveDisabled}
                         style={{
                             padding: '8px 16px',

@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import ImportDoSummaryCards from './ImportDoSummaryCards';
 import ImportDoValidDataTab from './ImportDoValidDataTab';
 import ImportDoRawDataTab from './ImportDoRawDataTab';
 import UploadSkippedNotice from '../../../../shared/components/upload/UploadSkippedNotice';
+import LedgerPreviewPanel from '../../../../shared/components/upload/LedgerPreviewPanel';
+import { ledgerHasWork, isExpDateChoiceMissing } from '../../../../shared/utils/ledgerPreview';
 
 const TAB_CONFIGS = {
     new: {
@@ -45,6 +47,12 @@ const ImportDoModal = ({
     loading = false
 }) => {
     const [activeTab, setActiveTab] = useState('new');
+    // Pilihan untuk perubahan Exp Date di ledger stok ('apply' atau 'skip'); kosong = belum dipilih; direset setiap ada preview baru
+    const [ledgerExpDate, setLedgerExpDate] = useState('');
+
+    useEffect(() => {
+        setLedgerExpDate('');
+    }, [parsedData]);
 
     if (!show || !parsedData) return null;
 
@@ -56,7 +64,11 @@ const ImportDoModal = ({
     } = parsedData;
 
     const currentConfig = TAB_CONFIGS[activeTab] || TAB_CONFIGS.new;
-    const isSaveDisabled = loading || parsedData.isReupload || !parsedData.canSave;
+    // Bila ledger stok aktif, Save juga boleh jalan walau tidak ada DO atau retur baru asalkan ledger punya baris baru atau perubahan
+    const ledger = parsedData.ledger || null;
+    const canSaveAnything = parsedData.canSave || ledgerHasWork(ledger, ledgerExpDate);
+    const isSaveDisabled = loading || parsedData.isReupload || !canSaveAnything
+        || isExpDateChoiceMissing(ledger, ledgerExpDate);
 
     return (
         <div style={{
@@ -113,6 +125,13 @@ const ImportDoModal = ({
                         skippedTransTypes={parsedData.skippedTransTypes}
                     />
 
+                    <LedgerPreviewPanel
+                        ledger={ledger}
+                        expDateChoice={ledgerExpDate}
+                        onExpDateChoiceChange={setLedgerExpDate}
+                        disabled={loading}
+                    />
+
                     <div style={{
                         backgroundColor: currentConfig.alertBg, color: currentConfig.alertColor,
                         border: `1px solid ${currentConfig.alertBorder}`, padding: '10px 14px',
@@ -157,7 +176,7 @@ const ImportDoModal = ({
                     </button>
                     <button
                         type="button"
-                        onClick={onConfirmImport}
+                        onClick={() => onConfirmImport({ ledgerExpDate })}
                         disabled={isSaveDisabled}
                         style={{
                             padding: '8px 16px', backgroundColor: '#0d6efd', color: '#fff', border: 'none',
