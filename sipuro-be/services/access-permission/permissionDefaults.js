@@ -29,6 +29,7 @@ const DEFAULT_PERMISSIONS = {
         read: ['PPIC'], create: ['PPIC'], update: ['PPIC']
     },
     DO: { read: ['PPIC', 'LOGISTIC', 'FINANCE'], upload: ['LOGISTIC'], export: ['PPIC', 'LOGISTIC', 'FINANCE'] },
+    STOCK: { read: ['PPIC', 'LOGISTIC'], export: ['PPIC', 'LOGISTIC'] },
     SI: { read: ['FINANCE'], upload: ['FINANCE'] },
     EMPLOYEES: { read: ALL_SUPERADMIN, update: ALL_SUPERADMIN },
     CUSTOMERS: { read: ALL_SUPERADMIN, update: ALL_SUPERADMIN },

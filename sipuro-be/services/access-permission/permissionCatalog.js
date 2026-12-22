@@ -18,6 +18,7 @@ const MENUS = {
     PRODUCTION_LOT:      { label: 'Production Lot',       actions: ['read', 'update', 'upload', 'export'] },
     PRODUCTION_SCHEDULE: { label: 'Production Schedule',  actions: ['read', 'create', 'update'] },
     DO:                  { label: 'Delivery Order',       actions: ['read', 'upload', 'export'] },
+    STOCK:               { label: 'Stock',                actions: ['read', 'export'] },
     SI:                  { label: 'Sales Invoice',        actions: ['read', 'upload'] },
     EMPLOYEES:           { label: 'Employee User',        actions: ['read', 'update'] },
     CUSTOMERS:           { label: 'Customer User',        actions: ['read', 'update'] },

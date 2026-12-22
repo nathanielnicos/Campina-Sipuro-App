@@ -18,6 +18,7 @@ const notificationRoutes = require('./routes/notificationRoutes');
 const deliveryOrderRoutes = require('./routes/deliveryOrderRoutes');
 const uploadTransTypeRoutes = require('./routes/uploadTransTypeRoutes');
 const uploadFormatRoutes = require('./routes/uploadFormatRoutes');
+const wmsLedgerRoutes = require('./routes/wmsLedgerRoutes');
 const salesInvoiceRoutes = require('./routes/salesInvoiceRoutes');
 const productionScheduleRoutes = require('./routes/productionScheduleRoutes');
 const { requireAuth } = require('./middleware/auth');
@@ -99,6 +100,7 @@ app.use('/api/permissions', myPermissionsRoutes);
 app.use('/api/do', deliveryOrderRoutes);
 app.use('/api/upload-trans-types', uploadTransTypeRoutes);
 app.use('/api/upload-formats', uploadFormatRoutes);
+app.use('/api/wms-ledger', wmsLedgerRoutes);
 app.use('/api/si', salesInvoiceRoutes);
 app.use('/api/production-schedule', productionScheduleRoutes);
 
