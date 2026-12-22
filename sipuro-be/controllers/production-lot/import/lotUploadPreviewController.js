@@ -6,6 +6,8 @@ const { parseProductionExcel } = require('../../../services/production-lot/lotUp
 const { calculateLotFifoAllocation, computeAllocationFingerprint } = require('../../../services/production-lot/lotAllocationCalculator');
 const { loadProductionLotContext } = require('../../../services/production-lot/lotContextLoader');
 const { BusinessError, sendControllerError } = require('../../../utils/businessError');
+const { isLedgerEnabled } = require('../../../services/wms-ledger/ledgerService');
+const ledgerSupport = require('../../../services/wms-ledger/ledgerUploadSupport');
 
 /**
  * Preview Upload Excel Production (Lot-Centric) - Automatic FIFO based on po_headers.created_at ASC
@@ -39,6 +41,9 @@ exports.previewExcelUpload = async (req, res) => {
             context
         );
 
+        // Ledger WMS06 (hanya bila LEDGER_ENABLED=true): rencana dari SEMUA baris file; sidiknya digabung dengan sidik alokasi
+        const ledgerPlan = isLedgerEnabled() ? await ledgerSupport.loadLedgerPlanForFile(db, req.file.buffer) : null;
+
         return res.json({
             success: true,
             data: {
@@ -49,10 +54,11 @@ exports.previewExcelUpload = async (req, res) => {
                 isReupload: isAlreadyUploaded,
                 warningMessage: isAlreadyUploaded ? 'This file or timestamp has been uploaded previously.' : null,
                 // Dikirim kembali saat commit; server menolak jika hasil hitung ulang berbeda
-                fingerprint: computeAllocationFingerprint(calculationResult),
+                fingerprint: ledgerSupport.joinFingerprint(computeAllocationFingerprint(calculationResult), ledgerPlan),
                 // Baris Excel yang dilewati karena Trans Type tidak dikenali (tidak ikut dihitung)
                 skippedRowCount,
                 skippedTransTypes,
+                ...(ledgerPlan ? { ledger: await ledgerSupport.describeLedgerPlan(db, ledgerPlan) } : {}),
                 ...calculationResult
             }
         });

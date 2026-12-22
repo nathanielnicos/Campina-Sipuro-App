@@ -5,6 +5,7 @@ import {
 } from '../../api/productionLotApi';
 import { useGlobalModal } from '../../../../shared/context/ModalContext';
 import { formatQty } from '../../../../shared/utils/formatters';
+import { ledgerHasWork, describeLedgerSave, describeLedgerOnlySave } from '../../../../shared/utils/ledgerPreview';
 
 // Qty bernilai minus ditampilkan dengan tanda minus
 const formatSignedQty = (value) => {
@@ -92,7 +93,7 @@ export const useUploadProductionLot = ({ onSuccessSave }) => {
     };
 
     // Fungsi internal untuk eksekusi penyimpanan setelah konfirmasi disetujui.
-    const executeConfirmSave = async () => {
+    const executeConfirmSave = async (options = {}) => {
         if (savingRef.current) return;
 
         const fileToCommit = previewFileRef.current;
@@ -112,6 +113,8 @@ export const useUploadProductionLot = ({ onSuccessSave }) => {
             const payload = new FormData();
             payload.append('file', fileToCommit);
             payload.append('fingerprint', previewData.fingerprint || '');
+            // Pilihan untuk perubahan Exp Date di ledger stok; hanya dibaca server bila ledger aktif
+            if (options.ledgerExpDate) payload.append('ledgerExpDate', options.ledgerExpDate);
 
             const res = await confirmProductionLotApi(payload);
 
@@ -142,7 +145,9 @@ export const useUploadProductionLot = ({ onSuccessSave }) => {
         }
     };
 
-    const handleConfirmSave = async () => {
+    // options: { ledgerExpDate } dari modal preview (klik pada tombol tanpa argumen ini tetap aman)
+    const handleConfirmSave = async (options) => {
+        const choice = options && typeof options.ledgerExpDate === 'string' ? options.ledgerExpDate : '';
         if (!previewData || savingRef.current) return;
 
         // Guard Tambahan: Jika file reupload, hentikan proses simpan
@@ -155,8 +160,8 @@ export const useUploadProductionLot = ({ onSuccessSave }) => {
             return;
         }
 
-        // Server menentukan apakah ada alokasi yang bisa disimpan
-        if (!previewData.canSave) {
+        // Server menentukan apakah ada data yang bisa disimpan; ledger stok (bila aktif) juga dihitung
+        if (!previewData.canSave && !ledgerHasWork(previewData.ledger, choice)) {
             showAlert({
                 type: 'warning',
                 title: 'No Data',
@@ -173,9 +178,11 @@ export const useUploadProductionLot = ({ onSuccessSave }) => {
         showConfirm({
             title: 'Confirm Save Lot Allocation',
             // Diubah dari batch(es) menjadi lot(s) agar sesuai dengan konteks fitur baru
-            message: `Save ${lotCount} lot(s) (${rowCount} rows, ${formatSignedQty(totalQty)} pcs) to PO allocation?`,
+            message: previewData.canSave
+                ? `Save ${lotCount} lot(s) (${rowCount} rows, ${formatSignedQty(totalQty)} pcs) to PO allocation?${describeLedgerSave(previewData.ledger, choice)}`
+                : describeLedgerOnlySave(previewData.ledger, choice),
             confirmText: 'Save',
-            onConfirm: () => executeConfirmSave()
+            onConfirm: () => executeConfirmSave({ ledgerExpDate: choice })
         });
     };
 

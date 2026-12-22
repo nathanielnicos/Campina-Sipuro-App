@@ -6,6 +6,8 @@ const { parseDeliveryOrderExcel } = require('../../../services/delivery-order/de
 const { calculateDeliveryOrders, computeDeliveryFingerprint } = require('../../../services/delivery-order/deliveryOrderCalculator');
 const { loadDeliveryOrderContext } = require('../../../services/delivery-order/deliveryOrderContextLoader');
 const { BusinessError, sendControllerError } = require('../../../utils/businessError');
+const { isLedgerEnabled } = require('../../../services/wms-ledger/ledgerService');
+const ledgerSupport = require('../../../services/wms-ledger/ledgerUploadSupport');
 
 /**
  * Preview upload Excel Delivery Order dan retur (LOGISTIC). Tidak menyimpan apa pun.
@@ -32,6 +34,9 @@ exports.previewDeliveryOrderUpload = async (req, res) => {
         const { existingHashes, allProducts, stock } = await loadDeliveryOrderContext(db, rawRows);
         const calculation = calculateDeliveryOrders(rawRows, existingHashes, allProducts, stock);
 
+        // Ledger WMS06 (hanya bila LEDGER_ENABLED=true): rencana dari SEMUA baris file; sidiknya digabung dengan sidik DO
+        const ledgerPlan = isLedgerEnabled() ? await ledgerSupport.loadLedgerPlanForFile(db, req.file.buffer) : null;
+
         return res.json({
             success: true,
             data: {
@@ -41,10 +46,11 @@ exports.previewDeliveryOrderUpload = async (req, res) => {
                 isReupload: isAlreadyUploaded,
                 warningMessage: isAlreadyUploaded ? 'This file or timestamp has been uploaded previously.' : null,
                 // Dikirim kembali saat commit; server menolak jika hasil hitung ulang berbeda
-                fingerprint: computeDeliveryFingerprint(calculation),
+                fingerprint: ledgerSupport.joinFingerprint(computeDeliveryFingerprint(calculation), ledgerPlan),
                 // Baris Excel yang dilewati karena Trans Type tidak dikenali (tidak ikut dihitung)
                 skippedRowCount,
                 skippedTransTypes,
+                ...(ledgerPlan ? { ledger: await ledgerSupport.describeLedgerPlan(db, ledgerPlan) } : {}),
                 ...calculation
             }
         });

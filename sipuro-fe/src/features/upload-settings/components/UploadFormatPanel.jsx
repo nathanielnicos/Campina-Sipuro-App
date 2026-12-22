@@ -3,7 +3,7 @@ import { useUploadFormats } from '../hooks/useUploadFormats';
 import { usePermission } from '../../../shared/context/PermissionContext';
 
 const SECTIONS = [
-    { scope: 'LOT', title: 'Production Lot Upload', note: 'Used by the Upload Production Lot preview and save.' },
+    { scope: 'LOT', title: 'Production Lot Upload', note: 'Used by the Upload Production Lot preview and save, and by the stock ledger (every report column is saved there).' },
     { scope: 'DO', title: 'Delivery Order Upload', note: 'Used by the Upload Delivery Order preview and save (delivery orders and returns).' }
 ];
 
@@ -85,19 +85,29 @@ export const UploadFormatPanel = () => {
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    {format.columns.map((field) => (
-                                        <tr key={field.key}>
-                                            <td style={{ ...cellStyle, fontWeight: 'bold' }}>{field.label}</td>
-                                            <td style={cellStyle}>
-                                                <input
-                                                    type="text" maxLength={2} disabled={locked} value={draft.columns[field.key]}
-                                                    aria-label={`${section.title}: ${field.label} column`}
-                                                    onChange={(e) => handleColumnChange(section.scope, field.key, e.target.value)}
-                                                    style={{ ...inputStyle, width: '60px', textAlign: 'center', textTransform: 'uppercase' }}
-                                                />
-                                            </td>
-                                            <td style={{ ...cellStyle, color: '#6c757d' }}>{field.defaultColumn}</td>
-                                        </tr>
+                                    {format.columns.map((field, index) => (
+                                        <React.Fragment key={field.key}>
+                                            {field.ledgerOnly && !(index > 0 && format.columns[index - 1].ledgerOnly) && (
+                                                <tr>
+                                                    <td colSpan={3} style={{ ...cellStyle, backgroundColor: '#f8f9fa', color: '#495057' }}>
+                                                        <strong>Stock ledger columns.</strong> Saved to the stock ledger only. If the report no longer has
+                                                        one of these columns, point it to an unused column (for example AZ) so its value is read as empty.
+                                                    </td>
+                                                </tr>
+                                            )}
+                                            <tr>
+                                                <td style={{ ...cellStyle, fontWeight: 'bold' }}>{field.label}</td>
+                                                <td style={cellStyle}>
+                                                    <input
+                                                        type="text" maxLength={2} disabled={locked} value={draft.columns[field.key]}
+                                                        aria-label={`${section.title}: ${field.label} column`}
+                                                        onChange={(e) => handleColumnChange(section.scope, field.key, e.target.value)}
+                                                        style={{ ...inputStyle, width: '60px', textAlign: 'center', textTransform: 'uppercase' }}
+                                                    />
+                                                </td>
+                                                <td style={{ ...cellStyle, color: '#6c757d' }}>{field.defaultColumn}</td>
+                                            </tr>
+                                        </React.Fragment>
                                     ))}
                                 </tbody>
                             </table>

@@ -9,9 +9,14 @@ const { commitDeliveryOrderTransaction } = require('../../../services/delivery-o
 const { runInLockedTransaction } = require('../../../utils/lockedTransaction');
 const { parseActorId, assertActorExists } = require('../../../utils/actorHelper');
 const { BusinessError, sendControllerError } = require('../../../utils/businessError');
+const { isLedgerEnabled } = require('../../../services/wms-ledger/ledgerService');
+const ledgerSupport = require('../../../services/wms-ledger/ledgerUploadSupport');
 
 const BUSY_MESSAGE = 'Another upload is being saved. Please try again in a moment.';
 const ALREADY_COMMITTED_MESSAGE = 'This delivery order file has already been committed previously.';
+
+// Hasil DO bila hanya ledger yang disimpan (tidak ada DO atau retur baru)
+const NO_DELIVERY_RESULT = Object.freeze({ uploadLogId: null, savedDoCount: 0, savedDoLineCount: 0, savedReturnCount: 0, savedRowCount: 0 });
 
 // Ubah error duplikat database menjadi pesan yang jelas
 const translateDuplicateEntry = (error) => {
@@ -43,6 +48,10 @@ exports.commitDeliveryOrderUpload = async (req, res) => {
             throw new BusinessError('Preview fingerprint is missing. Please upload the file again.', 400);
         }
 
+        // Saklar ledger dibaca sekali per permintaan; sidik dari pratinjau memuat bagian DO dan (bila menyala) ledger
+        const ledgerEnabled = isLedgerEnabled();
+        const clientFingerprints = ledgerSupport.splitFingerprint(clientFingerprint, ledgerEnabled);
+
         const { processTimestamp, fileHash, rawRows } = parseDeliveryOrderExcel(
             req.file.buffer,
             await loadRuleFinder(db, SCOPE.DO),
@@ -63,24 +72,48 @@ exports.commitDeliveryOrderUpload = async (req, res) => {
             const { existingHashes, allProducts, stock } = await loadDeliveryOrderContext(connection, rawRows, { forUpdate: true });
             const calculation = calculateDeliveryOrders(rawRows, existingHashes, allProducts, stock);
 
-            if (computeDeliveryFingerprint(calculation) !== clientFingerprint) {
+            // Rencana ledger dihitung ulang di dalam transaksi (di bawah lock yang sama dengan semua commit upload)
+            const ledgerPlan = ledgerEnabled ? await ledgerSupport.loadLedgerPlanForFile(connection, req.file.buffer) : null;
+
+            if (computeDeliveryFingerprint(calculation) !== clientFingerprints.allocation
+                || (ledgerPlan && ledgerPlan.fingerprint !== clientFingerprints.ledger)) {
                 throw new BusinessError(
                     'The result has changed since the preview was generated (for example, a lot allocation was updated). Please upload the file again to review the latest preview.',
                     409
                 );
             }
 
-            if (!calculation.canSave) {
+            // Ledger: perubahan Exp Date hanya ditimpa bila pengguna memilih "apply"; perubahan Status selalu ditimpa
+            const ledgerToWrite = ledgerPlan ? ledgerSupport.selectChangesToApply(ledgerPlan, req.body && req.body.ledgerExpDate) : null;
+
+            if (!calculation.canSave && !ledgerSupport.hasLedgerWork(ledgerToWrite)) {
                 throw new BusinessError('There is no valid delivery order or return to save.', 400);
             }
 
-            return commitDeliveryOrderTransaction(connection, {
-                fileName: req.file.originalname,
-                processTimestamp,
-                fileHash,
-                userId,
-                calculation
-            });
+            let committed = calculation.canSave
+                ? await commitDeliveryOrderTransaction(connection, {
+                    fileName: req.file.originalname,
+                    processTimestamp,
+                    fileHash,
+                    userId,
+                    calculation
+                })
+                : NO_DELIVERY_RESULT;
+
+            if (ledgerPlan) {
+                committed = {
+                    ...committed,
+                    ledger: await ledgerSupport.commitLedger(connection, ledgerPlan, {
+                        source: 'DO',
+                        fileName: req.file.originalname,
+                        processTimestamp,
+                        fileHash,
+                        userId,
+                        expDateChoice: req.body && req.body.ledgerExpDate
+                    })
+                };
+            }
+            return committed;
         }, { busyMessage: BUSY_MESSAGE });
 
         return res.json({

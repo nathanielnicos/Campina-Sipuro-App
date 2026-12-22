@@ -9,8 +9,13 @@ const { commitProductionAllocationTransaction } = require('../../../services/pro
 const { runInLockedTransaction } = require('../../../utils/lockedTransaction');
 const { parseActorId, assertActorExists } = require('../../../utils/actorHelper');
 const { BusinessError, sendControllerError } = require('../../../utils/businessError');
+const { isLedgerEnabled } = require('../../../services/wms-ledger/ledgerService');
+const ledgerSupport = require('../../../services/wms-ledger/ledgerUploadSupport');
 
 const BUSY_MESSAGE = 'Another production lot upload is being saved. Please try again in a moment.';
+
+// Hasil alokasi bila hanya ledger yang disimpan (tidak ada alokasi baru)
+const NO_ALLOCATION_RESULT = Object.freeze({ uploadLogId: null, savedBatchCount: 0, savedLotCount: 0, savedRowCount: 0, allocationCount: 0 });
 
 // Ubah error duplikat database menjadi pesan yang jelas
 const translateDuplicateEntry = (error) => {
@@ -45,6 +50,10 @@ exports.commitExcelAllocation = async (req, res) => {
             throw new BusinessError('Preview fingerprint is missing. Please upload the file again.', 400);
         }
 
+        // Saklar ledger dibaca sekali per permintaan; sidik dari pratinjau memuat bagian alokasi dan (bila menyala) ledger
+        const ledgerEnabled = isLedgerEnabled();
+        const clientFingerprints = ledgerSupport.splitFingerprint(clientFingerprint, ledgerEnabled);
+
         const { processTimestamp, fileHash, rawRows } = parseProductionExcel(
             req.file.buffer,
             await loadRuleFinder(db, SCOPE.LOT),
@@ -72,24 +81,49 @@ exports.commitExcelAllocation = async (req, res) => {
 
             const calculation = calculateLotFifoAllocation(rawRows, existingHashes, openPoDetails, allProducts, context);
 
-            if (computeAllocationFingerprint(calculation) !== clientFingerprint) {
+            // Rencana ledger dihitung ulang di dalam transaksi (di bawah lock yang sama dengan semua commit upload)
+            const ledgerPlan = ledgerEnabled ? await ledgerSupport.loadLedgerPlanForFile(connection, req.file.buffer) : null;
+
+            if (computeAllocationFingerprint(calculation) !== clientFingerprints.allocation
+                || (ledgerPlan && ledgerPlan.fingerprint !== clientFingerprints.ledger)) {
                 throw new BusinessError(
                     'The allocation result has changed since the preview was generated (for example, a PO was updated). Please upload the file again to review the latest preview.',
                     409
                 );
             }
 
-            if (calculation.previewResults.length === 0) {
+            // Ledger: perubahan Exp Date hanya ditimpa bila pengguna memilih "apply"; perubahan Status selalu ditimpa
+            const ledgerToWrite = ledgerPlan ? ledgerSupport.selectChangesToApply(ledgerPlan, req.body && req.body.ledgerExpDate) : null;
+            const hasAllocation = calculation.previewResults.length > 0;
+
+            if (!hasAllocation && !ledgerSupport.hasLedgerWork(ledgerToWrite)) {
                 throw new BusinessError('There is no valid lot allocation to save.', 400);
             }
 
-            return commitProductionAllocationTransaction(connection, {
-                fileName: req.file.originalname,
-                processTimestamp,
-                fileHash,
-                userId,
-                calculation
-            });
+            let committed = hasAllocation
+                ? await commitProductionAllocationTransaction(connection, {
+                    fileName: req.file.originalname,
+                    processTimestamp,
+                    fileHash,
+                    userId,
+                    calculation
+                })
+                : NO_ALLOCATION_RESULT;
+
+            if (ledgerPlan) {
+                committed = {
+                    ...committed,
+                    ledger: await ledgerSupport.commitLedger(connection, ledgerPlan, {
+                        source: 'LOT',
+                        fileName: req.file.originalname,
+                        processTimestamp,
+                        fileHash,
+                        userId,
+                        expDateChoice: req.body && req.body.ledgerExpDate
+                    })
+                };
+            }
+            return committed;
         }, { busyMessage: BUSY_MESSAGE });
 
         return res.json({

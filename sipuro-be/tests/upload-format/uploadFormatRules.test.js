@@ -5,15 +5,27 @@ const assert = require('node:assert/strict');
 const {
     SCOPE, fieldsOf, defaultSettings, validateSettings, settingsToEntries, settingsFromRows, buildFormat, defaultFormat, MAX_START_ROW
 } = require('../../services/upload-format/uploadFormatRules');
+const { columnToIndex } = require('../../utils/excelColumns');
 
-test('bawaan sama dengan tata letak laporan RORCWMS06 terbaru (Trans Date B, Item C, Doc Source E, Trans Type J, Lot K, Status L, Exp P, Qty Q/T, Shipment Z; baris 7; timestamp I1)', () => {
+// Kolom produksi lot (9 field lama) dan kolom khusus ledger stok (17 field) pada scope LOT
+const LOT_PRODUCTION_COLUMNS = { TRANS_TYPE: 'J', STATUS: 'L', TRANS_DATE: 'B', ITEM: 'C', DOC_SOURCE: 'E', LOT_NUMBER: 'K', EXP_DATE: 'P', QTY_IN: 'Q', QTY_OUT: 'T' };
+const LOT_LEDGER_COLUMNS = {
+    ITEM_DESC: 'D', FROM_SUB: 'F', FROM_LOC: 'G', TO_SUB: 'H', TO_LOC: 'I', PALLET_NUM: 'M', MACHINE_NO: 'N', SUPPLIER_LOT_NO: 'O',
+    QTY_IN_DEFAULT: 'R', QTY_IN_PALLET: 'S', QTY_OUT_DEFAULT: 'U', QTY_OUT_PALLET: 'V', UOM: 'W', CURRENT_SUB: 'X',
+    TRANSFER_ORG: 'Y', SHIPMENT_NUM: 'Z', CREATED_BY: 'AA'
+};
+
+test('bawaan sama dengan tata letak laporan RORCWMS06 terbaru (Trans Date B, Item C, Doc Source E, Trans Type J, Lot K, Status L, Exp P, Qty Q/T, Shipment Z; baris 7; timestamp I1; scope LOT ditambah 17 kolom ledger)', () => {
     assert.deepEqual(defaultSettings(SCOPE.LOT), {
         startRow: 7,
         timestampCell: 'I1',
-        columns: { TRANS_TYPE: 'J', STATUS: 'L', TRANS_DATE: 'B', ITEM: 'C', DOC_SOURCE: 'E', LOT_NUMBER: 'K', EXP_DATE: 'P', QTY_IN: 'Q', QTY_OUT: 'T' }
+        columns: { ...LOT_PRODUCTION_COLUMNS, ...LOT_LEDGER_COLUMNS }
     });
     assert.deepEqual(defaultSettings(SCOPE.DO).columns, { TRANS_TYPE: 'J', STATUS: 'L', TRANS_DATE: 'B', ITEM: 'C', LOT_NUMBER: 'K', QTY_IN: 'Q', QTY_OUT: 'T', REFERENCE: 'Z' });
-    assert.deepEqual(defaultFormat(SCOPE.LOT).columns, { TRANS_TYPE: 9, STATUS: 11, TRANS_DATE: 1, ITEM: 2, DOC_SOURCE: 4, LOT_NUMBER: 10, EXP_DATE: 15, QTY_IN: 16, QTY_OUT: 19 });
+    assert.deepEqual(defaultFormat(SCOPE.LOT).columns, {
+        TRANS_TYPE: 9, STATUS: 11, TRANS_DATE: 1, ITEM: 2, DOC_SOURCE: 4, LOT_NUMBER: 10, EXP_DATE: 15, QTY_IN: 16, QTY_OUT: 19,
+        ...Object.fromEntries(Object.entries(LOT_LEDGER_COLUMNS).map(([key, letters]) => [key, columnToIndex(letters)]))
+    });
     assert.deepEqual(defaultFormat(SCOPE.DO).columns, { TRANS_TYPE: 9, STATUS: 11, TRANS_DATE: 1, ITEM: 2, LOT_NUMBER: 10, QTY_IN: 16, QTY_OUT: 19, REFERENCE: 25 });
     assert.equal(defaultFormat(SCOPE.DO).startRow, 7);
 });
