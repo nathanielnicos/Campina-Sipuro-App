@@ -15,6 +15,7 @@ import SettingPage from './features/upload-settings/components/SettingPage';
 import AccessPermissionPage from './features/access-permission/components/AccessPermissionPage';
 
 import DoPage from './features/delivery-order/components/page/DoPage';
+import StockPage from './features/stock/components/StockPage';
 import SiPage from './features/sales-invoice/components/page/SalesInvoicePage';
 import ProfilePage from './features/profile/components/ProfilePage';
 
@@ -172,6 +173,7 @@ function MainApp() {
         <Route path="/production-schedule" element={guard('PRODUCTION_SCHEDULE', <ProductionSchedulePage />)} />
 
         <Route path="/do" element={guard('DO', <DoPage currentUser={user} />)} />
+        <Route path="/stock" element={guard('STOCK', <StockPage />)} />
         <Route path="/si" element={guard('SI', <SiPage currentUser={user} />)} />
 
         <Route path="/employees" element={guard('EMPLOYEES', <EmployeeListPage />)} />
