@@ -222,11 +222,11 @@ test('rute: dua GET di bawah izin menu STOCK/read', () => {
     gets.forEach((l) => assert.equal(l.route.stack.length, 2, l.route.path)); // [izin, controller]
 });
 
-test('izin: menu STOCK (read, export) terdaftar di katalog dan di seed awal untuk PPIC dan LOGISTIC', () => {
+test('izin: menu STOCK (read, export) terdaftar di katalog dan di seed awal hanya untuk PPIC', () => {
     assert.deepEqual(MENUS.STOCK.actions, ['read', 'export']);
     assert.equal(MENUS.STOCK.label, 'Stock');
-    assert.deepEqual(DEFAULT_PERMISSIONS.STOCK.read, ['PPIC', 'LOGISTIC']);
-    assert.deepEqual(DEFAULT_PERMISSIONS.STOCK.export, ['PPIC', 'LOGISTIC']);
+    assert.deepEqual(DEFAULT_PERMISSIONS.STOCK.read, ['PPIC']);
+    assert.deepEqual(DEFAULT_PERMISSIONS.STOCK.export, ['PPIC']);
 });
 
 test('server.js mendaftarkan /api/wms-ledger setelah requireAuth', () => {
