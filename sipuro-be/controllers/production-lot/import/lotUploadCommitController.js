@@ -11,6 +11,7 @@ const { parseActorId, assertActorExists } = require('../../../utils/actorHelper'
 const { BusinessError, sendControllerError } = require('../../../utils/businessError');
 const { isLedgerEnabled } = require('../../../services/wms-ledger/ledgerService');
 const ledgerSupport = require('../../../services/wms-ledger/ledgerUploadSupport');
+const { syncDeliveriesFromLedger } = require('../../../services/delivery-order/deliveryOrderLedgerSync');
 
 const BUSY_MESSAGE = 'Another production lot upload is being saved. Please try again in a moment.';
 
@@ -27,6 +28,22 @@ const translateDuplicateEntry = (error) => {
         return new BusinessError('A batch or lot number was created by another process. Please upload the file again to refresh the preview.', 409);
     }
     return new BusinessError('Duplicate data detected. Please upload the file again to refresh the preview.', 409);
+};
+
+// DO dan retur dari ledger, di transaksi terpisah: bila gagal, upload lot tetap tersimpan
+const syncDeliveries = async (meta) => {
+    try {
+        const sync = await runInLockedTransaction(db, (connection) => syncDeliveriesFromLedger(connection, meta), { busyMessage: BUSY_MESSAGE });
+        if (sync.skipped.length > 0) console.warn('Delivery sync skipped rows:', sync.skipped.slice(0, 50));
+        if (sync.savedDoLineCount + sync.savedReturnCount + sync.skippedCount === 0) return { sync: null, note: '' };
+        return {
+            sync,
+            note: ` From the ledger: ${sync.savedDoLineCount} delivery line(s) and ${sync.savedReturnCount} return line(s) added, ${sync.skippedCount} skipped.`
+        };
+    } catch (error) {
+        console.error('Delivery sync error:', error);
+        return { sync: { failed: true }, note: ' Warning: deliveries could not be synced from the ledger. It will be retried on the next upload.' };
+    }
 };
 
 /**
@@ -126,10 +143,14 @@ exports.commitExcelAllocation = async (req, res) => {
             return committed;
         }, { busyMessage: BUSY_MESSAGE });
 
+        const { sync, note } = result.ledger
+            ? await syncDeliveries({ fileName: req.file.originalname, fileHash, userId })
+            : { sync: null, note: '' };
+
         return res.json({
             success: true,
-            message: 'Production lot allocation successfully saved to database.',
-            data: result
+            message: `Production lot allocation successfully saved to database.${note}`,
+            data: sync ? { ...result, deliverySync: sync } : result
         });
     } catch (error) {
         const finalError = error && error.code === 'ER_DUP_ENTRY' ? translateDuplicateEntry(error) : error;
