@@ -81,6 +81,27 @@ test('ledger lot: waktu sama -> DO, retur, lalu penyesuaian', () => {
     assert.deepEqual(rows.map((r) => r.balance_pcs), [100, 80, 85, 75]);
 });
 
+test('ledger lot: Miscellaneous dan stok retur / scrap mengurangi saldo; HELD selalu paling bawah', () => {
+    const wms = (type, id, number, at, pcs) => ({
+        entry_type: type, lot_number: 'L1', id_product: 1, product_code: 'A', product_name: 'Prod A', pcs_per_ctn: 50,
+        ref_id: id, ref_number: number, entry_datetime: at, qty_pcs: String(pcs)
+    });
+    const rows = shapeByLot(
+        [
+            wms('HELD', 9, 'RKT-WHR-01', null, 50),
+            ledger('DO', 11, 'DO1', '2025-12-01 08:00:00', 800, 16),
+            wms('MISC', 3, 'Miscellaneous issue', '2025-12-02 08:00:00', 150),
+            wms('MISC', 4, 'Miscellaneous receipt', '2025-12-03 08:00:00', -50)
+        ],
+        [lotInfo(1000)], ['L1']
+    );
+    assert.deepEqual(rows.map((r) => r.entry_type), ['LOT', 'DO', 'MISC', 'MISC', 'HELD']);
+    assert.deepEqual(rows.map((r) => r.balance_pcs), [1000, 200, 50, 100, 50]);
+    assert.deepEqual(rows.map((r) => r.signed_qty_pcs), [1000, -800, -150, 50, -50]);
+    assert.equal(rows[4].signed_qty_ctn, -1);
+    assert.ok(rows.every((r) => r.lot_balance_pcs === 50));
+});
+
 const fakeDb = (answers) => {
     const log = [];
     return { log, query: async (sql, params) => { log.push({ sql: sql.replace(/\s+/g, ' ').trim(), params }); return [answers.shift()]; } };
@@ -96,7 +117,9 @@ test('tampilan lot: query penyesuaian per nomor lot (tanpa filter) dan hasilnya 
     ]);
     const { data } = await fetchDeliveryOrderPage(db, request);
 
-    assert.equal(db.log.length, 5);
+    assert.equal(db.log.length, 6);
+    assert.match(db.log[5].sql, /FROM wms_ledger w JOIN products p/);
+    assert.deepEqual(db.log[5].params, [['L1'], ['L1']]);
     assert.match(db.log[4].sql, /FROM lot_delivery_adjustments a JOIN lots l ON l\.id = a\.lot_id/);
     assert.match(db.log[4].sql, /LEFT JOIN employees e ON e\.id = a\.created_by/);
     assert.match(db.log[4].sql, /WHERE l\.lot_number IN \(\?\)$/);

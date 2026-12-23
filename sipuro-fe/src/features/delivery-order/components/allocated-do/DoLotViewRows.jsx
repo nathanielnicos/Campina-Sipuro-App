@@ -37,6 +37,11 @@ const returnTagStyle = {
     whiteSpace: 'nowrap'
 };
 
+const movementTagStyle = { ...returnTagStyle, backgroundColor: '#fff3cd', color: '#664d03', border: '1px solid #ffecb5' };
+
+// Lokasi WMS yang stoknya tidak akan dikirim
+const SUB_NAMES = { 'RKT-WHR-01': 'Returns', 'RKT-SCR-01': 'Scrap' };
+
 const lotHeaderRowStyle = { ...rowStyle, backgroundColor: '#f8f9fa', borderTop: '2px solid #dee2e6' };
 
 // Qty dua baris seperti QtyStack, tetapi dengan tanda + / - (Qty Lot dan retur positif, DO negatif)
@@ -76,7 +81,7 @@ const RemainingBadge = ({ row }) => {
 /**
  * Tampilan Lot Number sebagai kartu stok (ledger) per lot.
  * Tiap lot diawali satu baris pembuka (latar abu-abu): data lot dan Qty Lot (produksi, +), diikuti baris DO (-) dan
- * retur (+). Kolom Saldo adalah saldo sesudah baris itu; baris terakhir sama dengan "Sisa lot" pada penanda di bawah
+ * retur (+), Miscellaneous (issue -, receipt +), dan stok yang tertahan di lokasi retur / scrap (-). Kolom Saldo adalah saldo sesudah baris itu; baris terakhir sama dengan "Sisa lot" pada penanda di bawah
  * nomor lot. Lot tanpa DO hanya punya baris pembuka. Lot tanpa alokasi PO diberi penanda "Not allocated" (mis. rework).
  */
 const DoLotViewRows = ({ mappingList }) => {
@@ -124,6 +129,7 @@ const DoLotViewRows = ({ mappingList }) => {
         }
 
         const isReturn = row.entry_type === 'RETURN';
+        const isHeld = row.entry_type === 'HELD';
         return (
             <tr key={`${row.entry_type}-${row.entry_id}-${row.lot_number}-${row.id_product}`} style={rowStyle}>
                 <td style={cellStyle} />
@@ -131,10 +137,11 @@ const DoLotViewRows = ({ mappingList }) => {
                 <td style={cellStyle} />
                 <td style={cellStyle} />
                 <td style={{ ...cellStyle, fontWeight: '600', whiteSpace: 'nowrap' }}>
-                    {row.entry_number}
+                    {isHeld ? `Held in ${SUB_NAMES[row.entry_number] || row.entry_number}` : row.entry_number}
                     {isReturn && <span style={returnTagStyle}>Return</span>}
+                    {isHeld && <span style={movementTagStyle}>{row.entry_number}</span>}
                 </td>
-                <td style={{ ...cellStyle, whiteSpace: 'nowrap', fontSize: '12px' }}>{formatDateTime(row.entry_datetime)}</td>
+                <td style={{ ...cellStyle, whiteSpace: 'nowrap', fontSize: '12px' }}>{isHeld ? 'Current stock' : formatDateTime(row.entry_datetime)}</td>
                 <td style={{ ...cellStyle, width: '120px' }}>
                     <SignedQty pcs={row.signed_qty_pcs} ctn={row.signed_qty_ctn} />
                 </td>

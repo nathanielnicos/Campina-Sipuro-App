@@ -9,6 +9,7 @@
 
 const { DO_FROM_SQL, RETURN_FROM_SQL, LOT_FROM_SQL } = require('./deliveryOrderFilters');
 const { fetchReadyToShipPage } = require('./deliveryOrderReadyToShip');
+const { OTHER_MOVEMENT_TYPES, NOT_SHIPPABLE_SUBS, sqlList } = require('./deliveryLedgerRules');
 
 const num = (value) => Number(value) || 0;
 
@@ -65,10 +66,12 @@ const round2 = (value) => Math.round(value * 100) / 100;
 // Carton dari pcs; produk tanpa pcs per carton -> 0 (tampil "-")
 const ctnOf = (pcs, pcsPerCtn) => (num(pcsPerCtn) > 0 ? round2(pcs / num(pcsPerCtn)) : 0);
 
-const ENTRY_RANK = { DO: 0, RETURN: 1, ADJUSTMENT: 2 };
+const ENTRY_RANK = { DO: 0, RETURN: 1, ADJUSTMENT: 2, MISC: 3, HELD: 4 };
 
-// DO dan catatan pengiriman tidak tercatat (ADJUSTMENT) mengurangi saldo lot; retur menambah
-const reducesBalance = (entryType) => entryType === 'DO' || entryType === 'ADJUSTMENT';
+// Retur menambah saldo lot; DO, ADJUSTMENT, MISC, dan HELD mengurangi (qty bernilai negatif berarti menambah)
+const reducesBalance = (entryType) => entryType !== 'RETURN';
+// HELD adalah stok saat ini di lokasi retur / scrap, bukan transaksi: selalu di paling bawah
+const heldLast = (entry) => (entry.entry_type === 'HELD' ? 1 : 0);
 
 /**
  * Buku besar (kartu stok) per lot. Satu lot (per produk) = satu kelompok baris:
@@ -76,7 +79,9 @@ const reducesBalance = (entryType) => entryType === 'DO' || entryType === 'ADJUS
  *  - baris 'DO'     : mengurangi saldo (qty negatif);
  *  - baris 'RETURN' : menambah saldo (qty positif);
  *  - baris 'ADJUSTMENT' : catatan pengiriman tidak tercatat, mengurangi saldo (qty koreksi bernilai negatif menambah);
- *    membawa field note dan recorded_by (nama pencatat).
+ *    membawa field note dan recorded_by (nama pencatat);
+ *  - baris 'MISC' : Miscellaneous issue (mengurangi) atau receipt (menambah) dari ledger WMS;
+ *  - baris 'HELD' : stok yang masih ada di lokasi retur / scrap (tidak akan dikirim), satu baris per lokasi.
  * Urutan transaksi: waktu, pada waktu sama DO dulu, lalu retur, lalu penyesuaian. Lot tanpa transaksi hanya punya baris pembuka.
  * balance_pcs = saldo sesudah baris itu; lot_balance_pcs = saldo akhir lot (Sisa lot), sama di semua baris kelompok.
  * Field lama (delivery_order_id, do_number, do_datetime, qty_pcs, qty_ctn, qty_lot, ...) tetap ada; untuk baris
@@ -129,7 +134,8 @@ const shapeByLot = (ledgerRows, lotRows = [], keys = null) => {
         const allocatedQty = num(info.allocated_qty);
 
         const entries = [...group.entries].sort((a, b) =>
-            timeOf(a.entry_datetime) - timeOf(b.entry_datetime)
+            heldLast(a) - heldLast(b)
+            || timeOf(a.entry_datetime) - timeOf(b.entry_datetime)
             || ENTRY_RANK[a.entry_type] - ENTRY_RANK[b.entry_type]
             || num(a.ref_id) - num(b.ref_id));
 
@@ -174,7 +180,9 @@ const shapeByLot = (ledgerRows, lotRows = [], keys = null) => {
         entries.forEach((entry) => {
             const qtyPcs = num(entry.qty_pcs);
             const isAdjustment = entry.entry_type === 'ADJUSTMENT';
-            const qtyCtn = isAdjustment ? ctnOf(qtyPcs, pcsPerCtn) : num(entry.qty_ctn);
+            // Hanya DO dan retur yang punya carton dari data; lainnya dihitung dari pcs
+            const hasCtn = entry.entry_type === 'DO' || entry.entry_type === 'RETURN';
+            const qtyCtn = hasCtn ? num(entry.qty_ctn) : ctnOf(qtyPcs, pcsPerCtn);
             const isDo = entry.entry_type === 'DO';
             const reduces = reducesBalance(entry.entry_type);
             balance += reduces ? -qtyPcs : qtyPcs;
@@ -272,11 +280,37 @@ const LOT_ADJUSTMENT_SQL = `SELECT 'ADJUSTMENT' AS entry_type, l.lot_number AS l
     LEFT JOIN employees e ON e.id = a.created_by
     WHERE l.lot_number IN (?)`;
 
+// Pergerakan dari ledger WMS yang juga mengurangi Sisa di Ready to Ship (aturan di deliveryLedgerRules.js).
+// Hanya untuk pasangan produk-lot yang ada di tabel lots.
+const WMS_LOT_JOIN = `FROM wms_ledger w
+    JOIN products p ON p.product_code ${COLLATE} = CONVERT(w.item_code USING utf8mb4) ${COLLATE}
+    JOIN lots l ON l.id_product = p.id_product AND l.lot_number ${COLLATE} = CONVERT(w.lot_num USING utf8mb4) ${COLLATE}`;
+const WMS_GROUP = 'l.lot_number, p.id_product, p.product_code, p.product_name, p.pcs_per_ctn';
+const MISC_QTY = 'SUM(COALESCE(w.qty_out, 0) - COALESCE(w.qty_in, 0))';
+const HELD_QTY = 'SUM(COALESCE(w.qty_in, 0) - COALESCE(w.qty_out, 0))';
+
+const LOT_WMS_SQL = `SELECT 'MISC' AS entry_type, l.lot_number AS lot_number,
+        p.id_product, p.product_code, p.product_name, p.pcs_per_ctn,
+        MIN(w.id) AS ref_id, w.trans_type AS ref_number, w.trans_date AS entry_datetime, ${MISC_QTY} AS qty_pcs
+    ${WMS_LOT_JOIN}
+    WHERE w.lot_num IN (?) AND LOWER(CONVERT(w.trans_type USING utf8mb4)) IN (${sqlList(OTHER_MOVEMENT_TYPES)})
+    GROUP BY ${WMS_GROUP}, w.trans_type, w.trans_date
+    HAVING ${MISC_QTY} <> 0
+    UNION ALL
+    SELECT 'HELD' AS entry_type, l.lot_number AS lot_number,
+        p.id_product, p.product_code, p.product_name, p.pcs_per_ctn,
+        MIN(w.id) AS ref_id, w.current_sub AS ref_number, NULL AS entry_datetime, ${HELD_QTY} AS qty_pcs
+    ${WMS_LOT_JOIN}
+    WHERE w.lot_num IN (?) AND w.current_sub IN (${sqlList(NOT_SHIPPABLE_SUBS)})
+    GROUP BY ${WMS_GROUP}, w.current_sub
+    HAVING ${HELD_QTY} <> 0`;
+
 async function loadLotLedger(queryable, request, keys) {
     const [ledgerRows] = await queryable.query(LOT_LEDGER_SQL, [keys, keys]);
     const [lotRows] = await queryable.query(LOT_INFO_SQL, [keys, keys]);
     const [adjustmentRows] = await queryable.query(LOT_ADJUSTMENT_SQL, [keys]);
-    return shapeByLot([...ledgerRows, ...(adjustmentRows || [])], lotRows, keys);
+    const [wmsRows] = await queryable.query(LOT_WMS_SQL, [keys, keys]);
+    return shapeByLot([...ledgerRows, ...(adjustmentRows || []), ...(wmsRows || [])], lotRows, keys);
 }
 
 // ---------- Definisi per tampilan ----------
