@@ -144,18 +144,24 @@ const byExpiryThenLot = (a, b) => {
 
 /**
  * Daftar stok per item (satu halaman).
- * @returns {{ items, subs, dataUntil, totalItems }}
+ * activeSubs = sub yang tidak nol pada minimal satu lot dari SEMUA item hasil filter (bukan hanya halaman ini),
+ * sehingga kolom yang disembunyikan tidak berubah saat pindah halaman atau membuka detail lot.
+ * @returns {{ items, subs, activeSubs, dataUntil, totalItems }}
  */
 const getItemStock = async (queryable, { search = '', includeZero = false, allStatuses = false, offset = 0, limit = 10 } = {}) => {
     const [lines, products, dataUntil] = await Promise.all([
         loadStockLines(queryable, { allStatuses }), loadProducts(queryable), loadDataUntil(queryable)
     ]);
     const subs = listSubs(lines);
-    const all = buildItemRows(buildLotRows(lines, subs), products, subs)
+    const lotRows = buildLotRows(lines, subs);
+    const all = buildItemRows(lotRows, products, subs)
         .filter((item) => matchesSearch(item, search))
         .filter((item) => includeZero || !isZeroRow(item))
         .sort(byCode);
-    return { items: all.slice(offset, offset + limit), subs, dataUntil, totalItems: all.length };
+    const shownIds = new Set(all.map((item) => item.productId));
+    const shownLots = lotRows.filter((lot) => shownIds.has(lot.productId));
+    const activeSubs = subs.filter((s) => shownLots.some((lot) => lot.bySub[s] !== 0));
+    return { items: all.slice(offset, offset + limit), subs, activeSubs, dataUntil, totalItems: all.length };
 };
 
 /**

@@ -9,6 +9,9 @@ export const useStock = () => {
 
     const [items, setItems] = useState([]);
     const [subs, setSubs] = useState([]);
+    const [activeSubs, setActiveSubs] = useState([]);
+    // Hanya mengatur tampilan kolom; tidak memuat ulang data
+    const [showAllSubs, setShowAllSubs] = useState(false);
     const [dataUntil, setDataUntil] = useState(null);
     const [loading, setLoading] = useState(true);
 
@@ -46,6 +49,7 @@ export const useStock = () => {
             if (res.success) {
                 setItems(res.data);
                 setSubs(res.meta?.subs || []);
+                setActiveSubs(res.meta?.activeSubs || res.meta?.subs || []);
                 setDataUntil(res.meta?.dataUntil || null);
                 setTotalPages(res.pagination?.totalPages || 1);
                 setTotalItems(res.pagination?.totalItems || 0);
@@ -115,11 +119,14 @@ export const useStock = () => {
         setCurrentPage(1);
     };
 
+    const handleShowAllSubsChange = (e) => setShowAllSubs(e.target.checked);
+
     const handleResetFilter = () => {
         setSearchInput('');
         setSearch('');
         setIncludeZero(false);
         setAllStatuses(false);
+        setShowAllSubs(false);
         setCurrentPage(1);
     };
 
@@ -133,10 +140,10 @@ export const useStock = () => {
     };
 
     return {
-        items, subs, dataUntil, loading, expanded,
-        searchInput, includeZero, allStatuses,
+        items, subs: showAllSubs ? subs : subs.filter((s) => activeSubs.includes(s)), dataUntil, loading, expanded,
+        searchInput, includeZero, allStatuses, showAllSubs,
         currentPage, pageSize, totalPages, totalItems,
-        toggleItem, handleSearchChange, handleIncludeZeroChange, handleAllStatusesChange, handleResetFilter,
+        toggleItem, handleSearchChange, handleIncludeZeroChange, handleAllStatusesChange, handleShowAllSubsChange, handleResetFilter,
         handlePageChange, handleLimitChange
     };
 };

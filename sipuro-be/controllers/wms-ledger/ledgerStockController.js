@@ -36,7 +36,7 @@ exports.listStock = async (req, res) => {
         return res.json({
             success: true,
             data: result.items,
-            meta: { subs: result.subs, dataUntil: result.dataUntil },
+            meta: { subs: result.subs, activeSubs: result.activeSubs, dataUntil: result.dataUntil },
             pagination: {
                 currentPage: page,
                 limit,

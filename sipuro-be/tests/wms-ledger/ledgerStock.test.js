@@ -164,6 +164,22 @@ test('SQL: allStatuses tidak menyaring status; produk tetap dibatasi', async () 
     assert.deepEqual(q.params, []);
 });
 
+test('activeSubs: hanya sub yang tidak nol pada lot hasil filter, dihitung lintas halaman', async () => {
+    const page = await stock.getItemStock(fakeDb, { offset: 0, limit: 1 });
+    assert.deepEqual(page.activeSubs, ['RKT-WHS-01', 'RKT-STG-01', 'RKT-QRT-01', '(none)', 'RKT-ODD-99']);
+    const filtered = await stock.getItemStock(fakeDb, { search: 'alpha', offset: 0, limit: 10 });
+    assert.deepEqual(filtered.activeSubs, ['RKT-WHS-01']);
+
+    // Saling meniadakan antar lot: total item nol, tetapi detail lot tetap butuh kolomnya
+    state.lines.push(line(2, 'FA0-PLUS', 'RKT-PRO-01', 5), line(2, 'FA0-MIN', 'RKT-PRO-01', -5));
+    const cancel = await stock.getItemStock(fakeDb, { search: 'alpha', offset: 0, limit: 10 });
+    assert.deepEqual(cancel.activeSubs, ['RKT-PRO-01', 'RKT-WHS-01']);
+
+    const res = makeRes();
+    await listStock({ query: { search: 'alpha' } }, res);
+    assert.deepEqual(res.body.meta.activeSubs, ['RKT-PRO-01', 'RKT-WHS-01']);
+});
+
 test('controller daftar: bentuk respons, halaman, batas, pencarian, includeZero', async () => {
     const res = makeRes();
     await listStock({ query: { page: '1', limit: '1', search: ' mini ', includeZero: '0' } }, res);

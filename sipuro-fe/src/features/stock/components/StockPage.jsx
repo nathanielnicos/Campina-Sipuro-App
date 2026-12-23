@@ -27,14 +27,14 @@ const SubHeader = ({ sub }) => {
 const StockPage = () => {
     const {
         items, subs, dataUntil, loading, expanded,
-        searchInput, includeZero, allStatuses,
+        searchInput, includeZero, allStatuses, showAllSubs,
         currentPage, pageSize, totalPages, totalItems,
-        toggleItem, handleSearchChange, handleIncludeZeroChange, handleAllStatusesChange, handleResetFilter,
+        toggleItem, handleSearchChange, handleIncludeZeroChange, handleAllStatusesChange, handleShowAllSubsChange, handleResetFilter,
         handlePageChange, handleLimitChange
     } = useStock();
 
     const columnCount = 2 + subs.length + 1;
-    const filterActive = Boolean(searchInput) || includeZero || allStatuses;
+    const filterActive = Boolean(searchInput) || includeZero || allStatuses || showAllSubs;
 
     return (
         <div style={{ fontFamily: 'sans-serif' }}>
@@ -54,6 +54,10 @@ const StockPage = () => {
                         style={{ width: '100%', padding: '7px 10px', borderRadius: '4px', border: '1px solid #ced4da', boxSizing: 'border-box', fontSize: '13px' }}
                     />
                 </div>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', paddingBottom: '8px', cursor: 'pointer' }}>
+                    <input type="checkbox" checked={showAllSubs} onChange={handleShowAllSubsChange} />
+                    Show all sub inventories
+                </label>
                 <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', paddingBottom: '8px', cursor: 'pointer' }}>
                     <input type="checkbox" checked={includeZero} onChange={handleIncludeZeroChange} />
                     Show items and lots with zero stock
