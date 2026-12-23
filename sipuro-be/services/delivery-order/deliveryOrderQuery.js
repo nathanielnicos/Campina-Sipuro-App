@@ -65,14 +65,19 @@ const round2 = (value) => Math.round(value * 100) / 100;
 // Carton dari pcs; produk tanpa pcs per carton -> 0 (tampil "-")
 const ctnOf = (pcs, pcsPerCtn) => (num(pcsPerCtn) > 0 ? round2(pcs / num(pcsPerCtn)) : 0);
 
-const ENTRY_RANK = { DO: 0, RETURN: 1 };
+const ENTRY_RANK = { DO: 0, RETURN: 1, ADJUSTMENT: 2 };
+
+// DO dan catatan pengiriman tidak tercatat (ADJUSTMENT) mengurangi saldo lot; retur menambah
+const reducesBalance = (entryType) => entryType === 'DO' || entryType === 'ADJUSTMENT';
 
 /**
  * Buku besar (kartu stok) per lot. Satu lot (per produk) = satu kelompok baris:
  *  - baris 'LOT'    : baris pembuka, Qty Lot = produksi bersih dari upload (IN - OUT), saldo = Qty Lot;
  *  - baris 'DO'     : mengurangi saldo (qty negatif);
- *  - baris 'RETURN' : menambah saldo (qty positif).
- * Urutan transaksi: waktu, pada waktu sama DO dulu baru retur. Lot tanpa transaksi hanya punya baris pembuka.
+ *  - baris 'RETURN' : menambah saldo (qty positif);
+ *  - baris 'ADJUSTMENT' : catatan pengiriman tidak tercatat, mengurangi saldo (qty koreksi bernilai negatif menambah);
+ *    membawa field note dan recorded_by (nama pencatat).
+ * Urutan transaksi: waktu, pada waktu sama DO dulu, lalu retur, lalu penyesuaian. Lot tanpa transaksi hanya punya baris pembuka.
  * balance_pcs = saldo sesudah baris itu; lot_balance_pcs = saldo akhir lot (Sisa lot), sama di semua baris kelompok.
  * Field lama (delivery_order_id, do_number, do_datetime, qty_pcs, qty_ctn, qty_lot, ...) tetap ada; untuk baris
  * pembuka dan retur field DO bernilai null.
@@ -129,7 +134,7 @@ const shapeByLot = (ledgerRows, lotRows = [], keys = null) => {
             || num(a.ref_id) - num(b.ref_id));
 
         const finalBalance = entries.reduce(
-            (sum, entry) => sum + (entry.entry_type === 'DO' ? -num(entry.qty_pcs) : num(entry.qty_pcs)),
+            (sum, entry) => sum + (reducesBalance(entry.entry_type) ? -num(entry.qty_pcs) : num(entry.qty_pcs)),
             qtyLot
         );
 
@@ -168,9 +173,11 @@ const shapeByLot = (ledgerRows, lotRows = [], keys = null) => {
         let balance = qtyLot;
         entries.forEach((entry) => {
             const qtyPcs = num(entry.qty_pcs);
-            const qtyCtn = num(entry.qty_ctn);
+            const isAdjustment = entry.entry_type === 'ADJUSTMENT';
+            const qtyCtn = isAdjustment ? ctnOf(qtyPcs, pcsPerCtn) : num(entry.qty_ctn);
             const isDo = entry.entry_type === 'DO';
-            balance += isDo ? -qtyPcs : qtyPcs;
+            const reduces = reducesBalance(entry.entry_type);
+            balance += reduces ? -qtyPcs : qtyPcs;
 
             out.push({
                 ...base,
@@ -183,10 +190,11 @@ const shapeByLot = (ledgerRows, lotRows = [], keys = null) => {
                 do_datetime: isDo ? entry.entry_datetime : null,
                 qty_pcs: qtyPcs,
                 qty_ctn: qtyCtn,
-                signed_qty_pcs: isDo ? -qtyPcs : qtyPcs,
-                signed_qty_ctn: isDo ? -qtyCtn : qtyCtn,
+                signed_qty_pcs: reduces ? -qtyPcs : qtyPcs,
+                signed_qty_ctn: reduces ? -qtyCtn : qtyCtn,
                 balance_pcs: balance,
-                balance_ctn: ctnOf(balance, pcsPerCtn)
+                balance_ctn: ctnOf(balance, pcsPerCtn),
+                ...(isAdjustment ? { note: entry.ref_number, recorded_by: entry.recorded_by || null } : {})
             });
         });
     });
@@ -253,10 +261,22 @@ const LOT_INFO_SQL = `SELECT l.lot_number ${COLLATE} AS lot_number, l.id_product
     WHERE l.lot_number IN (?)
     GROUP BY l.lot_number, l.id_product, p.product_code, p.product_name, p.pcs_per_ctn`;
 
+// Catatan pengiriman tidak tercatat (lot_delivery_adjustments): ref_number = catatan, qty_pcs boleh negatif (koreksi)
+const LOT_ADJUSTMENT_SQL = `SELECT 'ADJUSTMENT' AS entry_type, l.lot_number AS lot_number,
+        p.id_product, p.product_code, p.product_name, p.pcs_per_ctn,
+        a.id AS ref_id, a.note AS ref_number, a.created_at AS entry_datetime,
+        a.qty_pcs AS qty_pcs, e.full_name AS recorded_by
+    FROM lot_delivery_adjustments a
+    JOIN lots l ON l.id = a.lot_id
+    JOIN products p ON p.id_product = l.id_product
+    LEFT JOIN employees e ON e.id = a.created_by
+    WHERE l.lot_number IN (?)`;
+
 async function loadLotLedger(queryable, request, keys) {
     const [ledgerRows] = await queryable.query(LOT_LEDGER_SQL, [keys, keys]);
     const [lotRows] = await queryable.query(LOT_INFO_SQL, [keys, keys]);
-    return shapeByLot(ledgerRows, lotRows, keys);
+    const [adjustmentRows] = await queryable.query(LOT_ADJUSTMENT_SQL, [keys]);
+    return shapeByLot([...ledgerRows, ...(adjustmentRows || [])], lotRows, keys);
 }
 
 // ---------- Definisi per tampilan ----------

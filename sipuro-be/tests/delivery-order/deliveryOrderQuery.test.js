@@ -289,7 +289,7 @@ test('tampilan lot: induk nomor lot dari tabel lots, lalu ledger DO + retur dan 
     assert.match(db.log[0].sql, /dh\.do_number LIKE \?/); // filter menentukan lot yang tampil
     assert.match(db.log[0].sql, /l\.actual_completed_datetime >= \?/);
     assert.match(db.log[1].sql, /SELECT l\.lot_number AS key_id FROM lots l/);
-    assert.equal(db.log.length, 4);
+    assert.equal(db.log.length, 5); // + catatan pengiriman tidak tercatat (lihat deliveryOrderAdjustmentViews.test.js)
 
     // ledger: DO dan retur, hanya difilter nomor lot (filter tanggal / pencarian tidak mempengaruhi saldo)
     assert.match(db.log[2].sql, /dol\.lot_number IN \(\?\)/);

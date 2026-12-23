@@ -5,7 +5,8 @@
  *
  * Aturan:
  *  - Sisa = produksi bersih lot (upload: IN - OUT, semua status, ditambah lots.adjusted_qty) - terkirim bersih
- *    (DO - retur), sama dengan kolom Sisa di tampilan Lot Number. Hanya lot dengan Sisa > 0.
+ *    (DO - retur + catatan "pengiriman tidak tercatat" dari lot_delivery_adjustments), sama dengan kolom Sisa di
+ *    tampilan Lot Number. Hanya lot dengan Sisa > 0.
  *  - Lot tanpa alokasi PO (selain Canceled) disembunyikan (mis. lot rework yang secara fisik sudah habis).
  *    Status alokasi (Open / Closed / ...) tidak dipakai: tidak mempengaruhi DO.
  *  - Urutan: tanggal selesai produksi terlama dulu; tanpa tanggal selesai di paling akhir; lalu nomor lot.
@@ -21,6 +22,7 @@ const COLLATE = 'COLLATE utf8mb4_unicode_ci';
 // Qty lot = produksi bersih dari upload + penyesuaian manual (lots.adjusted_qty)
 const LOT_QTY_SQL = 'COALESCE(pr.net_all, 0) + l.adjusted_qty';
 
+// Kolom kirim = DO + catatan pengiriman tidak tercatat (bernilai negatif bila itu koreksi)
 // Semua lot siap kirim beserta fifo_rank; pencarian dipasang di luar (alias x) agar fifo_rank tetap utuh
 const READY_BASE_SQL = `SELECT l.id AS lot_id, l.lot_number, p.id_product, p.product_code, p.product_name, p.pcs_per_ctn,
         l.actual_completed_datetime, l.expired_date,
@@ -47,7 +49,12 @@ const READY_BASE_SQL = `SELECT l.id AS lot_id, l.lot_number, p.id_product, p.pro
         FROM po_lot_allocations WHERE status <> 'Canceled' GROUP BY lot_id
     ) al ON al.lot_id = l.id AND al.allocated > 0
     LEFT JOIN (
-        SELECT lot_number, product_id, SUM(qty_pcs) AS kirim FROM delivery_order_lots GROUP BY lot_number, product_id
+        SELECT lot_number, product_id, SUM(qty_pcs) AS kirim FROM (
+            SELECT lot_number ${COLLATE} AS lot_number, product_id, qty_pcs FROM delivery_order_lots
+            UNION ALL
+            SELECT lx.lot_number ${COLLATE} AS lot_number, lx.id_product AS product_id, ad.qty_pcs
+            FROM lot_delivery_adjustments ad JOIN lots lx ON lx.id = ad.lot_id
+        ) sent GROUP BY lot_number, product_id
     ) dd ON dd.lot_number ${COLLATE} = l.lot_number ${COLLATE} AND dd.product_id = l.id_product
     LEFT JOIN (
         SELECT lot_number, product_id, SUM(qty_pcs) AS retur FROM delivery_returns GROUP BY lot_number, product_id
