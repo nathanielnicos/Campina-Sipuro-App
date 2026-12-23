@@ -8,7 +8,8 @@
  *    (DO - retur + catatan "pengiriman tidak tercatat" dari lot_delivery_adjustments), sama dengan kolom Sisa di
  *    tampilan Lot Number. Hanya lot dengan Sisa > 0.
  *  - Khusus tampilan ini, Sisa juga dikurangi Miscellaneous issue dan ditambah Miscellaneous receipt dari
- *    wms_ledger (barang keluar/masuk karena hal lain). PO, alokasi, dan data DO tidak terpengaruh.
+ *    wms_ledger (barang keluar/masuk karena hal lain), serta dikurangi stok di lokasi retur dan scrap
+ *    (lihat deliveryLedgerRules.js). PO, alokasi, dan data DO tidak terpengaruh.
  *  - Lot tanpa alokasi PO (selain Canceled) disembunyikan (mis. lot rework yang secara fisik sudah habis).
  *    Status alokasi (Open / Closed / ...) tidak dipakai: tidak mempengaruhi DO.
  *  - Urutan: tanggal selesai produksi terlama dulu; tanpa tanggal selesai di paling akhir; lalu nomor lot.
@@ -16,6 +17,8 @@
  *  - rank = urutan global pada hasil yang tampil (menyambung antar halaman).
  * Hanya membaca data.
  */
+
+const { OTHER_MOVEMENT_TYPES, NOT_SHIPPABLE_SUBS, sqlList } = require('./deliveryLedgerRules');
 
 const num = (value) => Number(value) || 0;
 
@@ -64,9 +67,14 @@ const READY_BASE_SQL = `SELECT l.id AS lot_id, l.lot_number, p.id_product, p.pro
         SELECT lot_number, product_id, SUM(qty_pcs) AS retur FROM delivery_returns GROUP BY lot_number, product_id
     ) rt ON rt.lot_number ${COLLATE} = l.lot_number ${COLLATE} AND rt.product_id = l.id_product
     LEFT JOIN (
-        SELECT item_code, lot_num, SUM(COALESCE(qty_out, 0) - COALESCE(qty_in, 0)) AS keluar
+        SELECT item_code, lot_num,
+               SUM(CASE WHEN LOWER(CONVERT(trans_type USING utf8mb4)) IN (${sqlList(OTHER_MOVEMENT_TYPES)})
+                        THEN COALESCE(qty_out, 0) - COALESCE(qty_in, 0) ELSE 0 END)
+             + SUM(CASE WHEN current_sub IN (${sqlList(NOT_SHIPPABLE_SUBS)})
+                        THEN COALESCE(qty_in, 0) - COALESCE(qty_out, 0) ELSE 0 END) AS keluar
         FROM wms_ledger
-        WHERE LOWER(CONVERT(trans_type USING utf8mb4)) IN ('miscellaneous issue', 'miscellaneous receipt')
+        WHERE LOWER(CONVERT(trans_type USING utf8mb4)) IN (${sqlList(OTHER_MOVEMENT_TYPES)})
+           OR current_sub IN (${sqlList(NOT_SHIPPABLE_SUBS)})
         GROUP BY item_code, lot_num
     ) mc ON CONVERT(mc.lot_num USING utf8mb4) ${COLLATE} = l.lot_number ${COLLATE}
         AND CONVERT(mc.item_code USING utf8mb4) ${COLLATE} = p.product_code ${COLLATE}

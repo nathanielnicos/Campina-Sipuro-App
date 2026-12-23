@@ -14,14 +14,15 @@ const { calculateDeliveryOrders } = require('./deliveryOrderCalculator');
 const { loadDeliveryOrderContext } = require('./deliveryOrderContextLoader');
 const { commitDeliveryOrderTransaction } = require('./deliveryOrderCommitService');
 const { TRANS_TYPE } = require('./deliveryOrderRules');
+const { ISSUE_TYPES, RETURN_TYPES, sqlList } = require('./deliveryLedgerRules');
 
 const LEDGER_SQL = `
-    SELECT CASE WHEN LOWER(CONVERT(trans_type USING utf8mb4)) = 'rma receipt' THEN 'RETURN' ELSE 'ISSUE' END AS direction,
+    SELECT CASE WHEN LOWER(CONVERT(trans_type USING utf8mb4)) IN (${sqlList(RETURN_TYPES)}) THEN 'RETURN' ELSE 'ISSUE' END AS direction,
            shipment_num, item_code, lot_num,
            SUM(COALESCE(qty_in, 0)) AS qty_in, SUM(COALESCE(qty_out, 0)) AS qty_out,
            DATE_FORMAT(MIN(trans_date), '%Y-%m-%d %H:%i:%s') AS trans_datetime
     FROM wms_ledger
-    WHERE LOWER(CONVERT(trans_type USING utf8mb4)) IN ('sales order issue', 'int order intr ship', 'rma receipt')
+    WHERE LOWER(CONVERT(trans_type USING utf8mb4)) IN (${sqlList([...ISSUE_TYPES, ...RETURN_TYPES])})
       AND UPPER(status) = 'GOOD'
     GROUP BY direction, shipment_num, item_code, lot_num`;
 

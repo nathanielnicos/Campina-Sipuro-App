@@ -80,8 +80,8 @@ test('query dasar: hanya lot dengan sisa > 0 dan beralokasi, FIFO per produk, st
 
 test('sisa dikurangi Miscellaneous issue dan ditambah receipt dari ledger WMS, per item dan lot', () => {
     const sql = READY_BASE_SQL.replace(/\s+/g, ' ');
-    assert.match(sql, /SUM\(COALESCE\(qty_out, 0\) - COALESCE\(qty_in, 0\)\) AS keluar FROM wms_ledger/);
-    assert.match(sql, /IN \('miscellaneous issue', 'miscellaneous receipt'\) GROUP BY item_code, lot_num/);
+    assert.match(sql, /FROM wms_ledger WHERE .* IN \('miscellaneous issue', 'miscellaneous receipt'\)/);
+    assert.match(sql, /OR current_sub IN \('RKT-WHR-01', 'RKT-SCR-01'\) GROUP BY item_code, lot_num/);
     assert.match(sql, /- COALESCE\(mc\.keluar, 0\) AS balance_pcs/);
 });
 
