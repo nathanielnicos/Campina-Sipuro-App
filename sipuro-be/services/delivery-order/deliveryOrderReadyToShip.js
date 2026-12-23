@@ -7,6 +7,8 @@
  *  - Sisa = produksi bersih lot (upload: IN - OUT, semua status, ditambah lots.adjusted_qty) - terkirim bersih
  *    (DO - retur + catatan "pengiriman tidak tercatat" dari lot_delivery_adjustments), sama dengan kolom Sisa di
  *    tampilan Lot Number. Hanya lot dengan Sisa > 0.
+ *  - Khusus tampilan ini, Sisa juga dikurangi Miscellaneous issue dan ditambah Miscellaneous receipt dari
+ *    wms_ledger (barang keluar/masuk karena hal lain). PO, alokasi, dan data DO tidak terpengaruh.
  *  - Lot tanpa alokasi PO (selain Canceled) disembunyikan (mis. lot rework yang secara fisik sudah habis).
  *    Status alokasi (Open / Closed / ...) tidak dipakai: tidak mempengaruhi DO.
  *  - Urutan: tanggal selesai produksi terlama dulu; tanpa tanggal selesai di paling akhir; lalu nomor lot.
@@ -22,13 +24,15 @@ const COLLATE = 'COLLATE utf8mb4_unicode_ci';
 // Qty lot = produksi bersih dari upload + penyesuaian manual (lots.adjusted_qty)
 const LOT_QTY_SQL = 'COALESCE(pr.net_all, 0) + l.adjusted_qty';
 
+const BALANCE_SQL = `${LOT_QTY_SQL} - (COALESCE(dd.kirim, 0) - COALESCE(rt.retur, 0)) - COALESCE(mc.keluar, 0)`;
+
 // Kolom kirim = DO + catatan pengiriman tidak tercatat (bernilai negatif bila itu koreksi)
 // Semua lot siap kirim beserta fifo_rank; pencarian dipasang di luar (alias x) agar fifo_rank tetap utuh
 const READY_BASE_SQL = `SELECT l.id AS lot_id, l.lot_number, p.id_product, p.product_code, p.product_name, p.pcs_per_ctn,
         l.actual_completed_datetime, l.expired_date,
         ${LOT_QTY_SQL} AS qty_lot,
         COALESCE(dd.kirim, 0) - COALESCE(rt.retur, 0) AS net_delivered,
-        ${LOT_QTY_SQL} - (COALESCE(dd.kirim, 0) - COALESCE(rt.retur, 0)) AS balance_pcs,
+        ${BALANCE_SQL} AS balance_pcs,
         ROW_NUMBER() OVER (
             PARTITION BY l.id_product
             ORDER BY (l.actual_completed_datetime IS NULL), l.actual_completed_datetime, l.lot_number, l.id
@@ -59,7 +63,14 @@ const READY_BASE_SQL = `SELECT l.id AS lot_id, l.lot_number, p.id_product, p.pro
     LEFT JOIN (
         SELECT lot_number, product_id, SUM(qty_pcs) AS retur FROM delivery_returns GROUP BY lot_number, product_id
     ) rt ON rt.lot_number ${COLLATE} = l.lot_number ${COLLATE} AND rt.product_id = l.id_product
-    WHERE ${LOT_QTY_SQL} - (COALESCE(dd.kirim, 0) - COALESCE(rt.retur, 0)) > 0`;
+    LEFT JOIN (
+        SELECT item_code, lot_num, SUM(COALESCE(qty_out, 0) - COALESCE(qty_in, 0)) AS keluar
+        FROM wms_ledger
+        WHERE LOWER(CONVERT(trans_type USING utf8mb4)) IN ('miscellaneous issue', 'miscellaneous receipt')
+        GROUP BY item_code, lot_num
+    ) mc ON CONVERT(mc.lot_num USING utf8mb4) ${COLLATE} = l.lot_number ${COLLATE}
+        AND CONVERT(mc.item_code USING utf8mb4) ${COLLATE} = p.product_code ${COLLATE}
+    WHERE ${BALANCE_SQL} > 0`;
 
 const round2 = (value) => Math.round(value * 100) / 100;
 const ctnOf = (pcs, pcsPerCtn) => (num(pcsPerCtn) > 0 ? round2(pcs / num(pcsPerCtn)) : 0);

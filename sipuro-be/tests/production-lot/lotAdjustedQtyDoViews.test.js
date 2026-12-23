@@ -22,8 +22,8 @@ test('tab Lot Number: Qty Lot = produksi bersih + lots.adjusted_qty', async () =
 test('Ready to Ship: Qty Lot, saldo, dan syarat sisa > 0 memakai lots.adjusted_qty', () => {
     const sql = READY_BASE_SQL.replace(/\s+/g, ' ');
     assert.match(sql, /COALESCE\(pr\.net_all, 0\) \+ l\.adjusted_qty AS qty_lot/);
-    assert.match(sql, /COALESCE\(pr\.net_all, 0\) \+ l\.adjusted_qty - \(COALESCE\(dd\.kirim, 0\) - COALESCE\(rt\.retur, 0\)\) AS balance_pcs/);
-    assert.match(sql, /WHERE COALESCE\(pr\.net_all, 0\) \+ l\.adjusted_qty - \(COALESCE\(dd\.kirim, 0\) - COALESCE\(rt\.retur, 0\)\) > 0$/);
+    assert.match(sql, /COALESCE\(pr\.net_all, 0\) \+ l\.adjusted_qty - \(COALESCE\(dd\.kirim, 0\) - COALESCE\(rt\.retur, 0\)\) - COALESCE\(mc\.keluar, 0\) AS balance_pcs/);
+    assert.match(sql, /WHERE COALESCE\(pr\.net_all, 0\) \+ l\.adjusted_qty - \(COALESCE\(dd\.kirim, 0\) - COALESCE\(rt\.retur, 0\)\) - COALESCE\(mc\.keluar, 0\) > 0$/);
 });
 
 const exportDb = (state) => ({

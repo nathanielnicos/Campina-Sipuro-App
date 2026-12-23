@@ -25,7 +25,7 @@ test('Ready to Ship: terkirim bersih = DO + penyesuaian (lewat lots.id); sisa > 
     assert.match(sql, /FROM delivery_order_lots UNION ALL SELECT lx\.lot_number COLLATE utf8mb4_unicode_ci AS lot_number, lx\.id_product AS product_id, ad\.qty_pcs FROM lot_delivery_adjustments ad JOIN lots lx ON lx\.id = ad\.lot_id \) sent GROUP BY lot_number, product_id/);
     // rumus sisa tetap sama: qty lot - (kirim - retur)
     assert.match(sql, /AS balance_pcs/);
-    assert.match(sql, /WHERE COALESCE\(pr\.net_all, 0\) \+ l\.adjusted_qty - \(COALESCE\(dd\.kirim, 0\) - COALESCE\(rt\.retur, 0\)\) > 0$/);
+    assert.match(sql, /WHERE COALESCE\(pr\.net_all, 0\) \+ l\.adjusted_qty - \(COALESCE\(dd\.kirim, 0\) - COALESCE\(rt\.retur, 0\)\) - COALESCE\(mc\.keluar, 0\) > 0$/);
     assert.doesNotMatch(READY_BASE_SQL, /\?/);
 });
 
