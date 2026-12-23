@@ -173,7 +173,7 @@ function MainApp() {
         <Route path="/production-schedule" element={guard('PRODUCTION_SCHEDULE', <ProductionSchedulePage />)} />
 
         <Route path="/do" element={guard('DO', <DoPage currentUser={user} />)} />
-        <Route path="/stock" element={guard('STOCK', <StockPage />)} />
+        <Route path="/stock" element={guard('STOCK', <StockPage currentUser={user} />)} />
         <Route path="/si" element={guard('SI', <SiPage currentUser={user} />)} />
 
         <Route path="/employees" element={guard('EMPLOYEES', <EmployeeListPage />)} />

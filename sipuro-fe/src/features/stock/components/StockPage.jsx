@@ -1,7 +1,7 @@
 import { useStock } from '../hooks/useStock';
 import PaginationControl from '../../../shared/components/common/PaginationControl';
 import { formatQty } from '../../../shared/utils/formatters';
-import { getSubLabel } from '../constants/subLabels';
+import { getStockColumns, sumColumn } from '../constants/stockColumns';
 
 const cellStyle = { padding: '8px 10px', textAlign: 'right', whiteSpace: 'nowrap' };
 const headStyle = { ...cellStyle, fontSize: '12px' };
@@ -12,19 +12,15 @@ const Qty = ({ value }) => (
     <span style={{ color: value < 0 ? '#dc3545' : value === 0 ? '#adb5bd' : 'inherit' }}>{formatQty(value)}</span>
 );
 
-// Judul kolom: nama yang mudah dibaca, kode sub inventory kecil di bawahnya
-const SubHeader = ({ sub }) => {
-    const label = getSubLabel(sub);
-    if (!label) return sub;
-    return (
-        <>
-            <div>{label}</div>
-            <div style={{ fontSize: '10px', fontWeight: 'normal', color: '#6c757d' }}>{sub}</div>
-        </>
-    );
-};
+// Judul kolom: nama yang mudah dibaca, kode sub inventory kecil di bawahnya (tampilan employee)
+const ColumnHeader = ({ column }) => (
+    <>
+        <div>{column.label}</div>
+        {column.code && <div style={{ fontSize: '10px', fontWeight: 'normal', color: '#6c757d' }}>{column.code}</div>}
+    </>
+);
 
-const StockPage = () => {
+const StockPage = ({ currentUser }) => {
     const {
         items, subs, dataUntil, loading, expanded,
         searchInput, includeZero, allStatuses, showAllSubs,
@@ -33,7 +29,8 @@ const StockPage = () => {
         handlePageChange, handleLimitChange
     } = useStock();
 
-    const columnCount = 2 + subs.length + 1;
+    const columns = getStockColumns(subs, currentUser?.role === 'CUSTOMER');
+    const columnCount = 2 + columns.length + 1;
     const filterActive = Boolean(searchInput) || includeZero || allStatuses || showAllSubs;
 
     return (
@@ -84,8 +81,8 @@ const StockPage = () => {
                             <tr style={{ backgroundColor: '#f8f9fa', borderBottom: '2px solid #dee2e6' }}>
                                 <th style={{ padding: '10px', width: '32px' }} />
                                 <th style={{ padding: '10px' }}>Item</th>
-                                {subs.map((sub) => (
-                                    <th key={sub} style={headStyle}><SubHeader sub={sub} /></th>
+                                {columns.map((column) => (
+                                    <th key={column.key} style={headStyle}><ColumnHeader column={column} /></th>
                                 ))}
                                 <th style={{ ...headStyle, borderLeft: '1px solid #dee2e6' }}>Total Stock</th>
                             </tr>
@@ -101,7 +98,7 @@ const StockPage = () => {
                                 items.map((item) => {
                                     const open = expanded[item.productId];
                                     return (
-                                        <ItemRows key={item.productId} item={item} subs={subs} open={open} showStatus={allStatuses} columnCount={columnCount} onToggle={() => toggleItem(item.productId)} />
+                                        <ItemRows key={item.productId} item={item} columns={columns} open={open} showStatus={allStatuses} columnCount={columnCount} onToggle={() => toggleItem(item.productId)} />
                                     );
                                 })
                             )}
@@ -130,7 +127,7 @@ const StockPage = () => {
     );
 };
 
-const ItemRows = ({ item, subs, open, showStatus, columnCount, onToggle }) => (
+const ItemRows = ({ item, columns, open, showStatus, columnCount, onToggle }) => (
     <>
         <tr style={{ borderBottom: '1px solid #e9ecef', backgroundColor: open ? '#f8fbff' : '#fff' }}>
             <td style={{ padding: '8px 4px 8px 10px' }}>
@@ -148,8 +145,8 @@ const ItemRows = ({ item, subs, open, showStatus, columnCount, onToggle }) => (
                 <div style={{ fontWeight: 'bold' }}>{item.productCode}</div>
                 <div style={{ fontSize: '12px', color: '#6c757d' }}>{item.productName}</div>
             </td>
-            {subs.map((sub) => (
-                <td key={sub} style={cellStyle}><Qty value={item.bySub[sub] || 0} /></td>
+            {columns.map((column) => (
+                <td key={column.key} style={cellStyle}><Qty value={sumColumn(item.bySub, column)} /></td>
             ))}
             <td style={{ ...cellStyle, borderLeft: '1px solid #dee2e6', fontWeight: 'bold' }}><Qty value={item.total} /></td>
         </tr>
@@ -167,8 +164,8 @@ const ItemRows = ({ item, subs, open, showStatus, columnCount, onToggle }) => (
                     {lot.expDate ? <span style={{ color: '#6c757d' }}> &middot; exp {lot.expDate}</span> : null}
                     {showStatus && lot.status ? <span style={{ color: '#6c757d' }}> &middot; {lot.status}</span> : null}
                 </td>
-                {subs.map((sub) => (
-                    <td key={sub} style={cellStyle}><Qty value={lot.bySub[sub] || 0} /></td>
+                {columns.map((column) => (
+                    <td key={column.key} style={cellStyle}><Qty value={sumColumn(lot.bySub, column)} /></td>
                 ))}
                 <td style={{ ...cellStyle, borderLeft: '1px solid #dee2e6' }}><Qty value={lot.total} /></td>
             </tr>
