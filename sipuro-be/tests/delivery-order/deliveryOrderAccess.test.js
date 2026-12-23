@@ -3,7 +3,7 @@
 /**
  * Tes pembatasan akses rute Delivery Order (routes/deliveryOrderRoutes.js), dengan izin awal dari permissionDefaults:
  *  - daftar DO dan retur : PPIC, LOGISTIC, FINANCE
- *  - upload (preview dan commit): LOGISTIC saja
+ *  - upload file DO sudah dimatikan (tidak ada rute upload)
  *  - catat pengiriman tidak tercatat (adjustments): LOGISTIC saja (izin DO/upload)
  *  - export Excel                : PPIC, LOGISTIC, FINANCE
  * Express diganti tiruan; middleware auth yang asli dipakai. Tidak menyentuh database.
@@ -58,15 +58,12 @@ const USERS = {
 
 const VIEWERS = ['ppic', 'logistic', 'logisticsSpelling', 'finance'];
 const UPLOADERS = ['logistic', 'logisticsSpelling'];
-const UPLOAD_ROUTES = ['POST /upload/preview', 'POST /upload/commit'];
 
 const POLICY = {
     'GET /mapping': VIEWERS,
     'GET /estimated-po': VIEWERS,
     'GET /estimated-po/returns': VIEWERS,
     'GET /export': VIEWERS,
-    'POST /upload/preview': UPLOADERS,
-    'POST /upload/commit': UPLOADERS,
     'POST /adjustments': UPLOADERS
 };
 
@@ -89,9 +86,6 @@ test('setiap rute punya middleware akses sebelum upload dan controller', () => {
         assert.ok(!controllerList.includes(route.handlers[0]), `${key}: handler pertama adalah controller`);
         assert.notEqual(route.handlers[0], uploadMiddleware, `${key}: upload berjalan sebelum pembatasan akses`);
         assert.ok(controllerList.includes(route.handlers[route.handlers.length - 1]), `${key}: handler terakhir bukan controller`);
-        if (UPLOAD_ROUTES.includes(key)) {
-            assert.equal(route.handlers[1], uploadMiddleware, `${key}: middleware upload harus tepat setelah pembatasan akses`);
-        }
     }
 });
 
