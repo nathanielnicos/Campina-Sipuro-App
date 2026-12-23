@@ -5,6 +5,7 @@ const deliveryOrderExportController = require('../controllers/delivery-order/exp
 const deliveryOrderEstimatedPoController = require('../controllers/delivery-order/list/deliveryOrderEstimatedPoController');
 const deliveryOrderUploadPreviewController = require('../controllers/delivery-order/import/deliveryOrderUploadPreviewController');
 const deliveryOrderUploadCommitController = require('../controllers/delivery-order/import/deliveryOrderUploadCommitController');
+const deliveryOrderAdjustmentController = require('../controllers/delivery-order/adjustment/deliveryOrderAdjustmentController');
 const { handleExcelUpload } = require('../middleware/excelUpload');
 const { requirePermission } = require('../middleware/requirePermission');
 
@@ -26,5 +27,7 @@ router.get('/export', canExport, deliveryOrderExportController.exportDeliveryOrd
 // 3. RUTE ACTION / MUTASI (POST)
 router.post('/upload/preview', canUpload, handleExcelUpload, deliveryOrderUploadPreviewController.previewDeliveryOrderUpload);
 router.post('/upload/commit', canUpload, handleExcelUpload, deliveryOrderUploadCommitController.commitDeliveryOrderUpload);
+// Catat pengiriman tidak tercatat (tab Ready to Ship): izin sama dengan upload DO, yaitu LOGISTIC saja
+router.post('/adjustments', canUpload, deliveryOrderAdjustmentController.createDeliveryAdjustment);
 
 module.exports = router;

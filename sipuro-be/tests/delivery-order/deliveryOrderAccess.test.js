@@ -4,6 +4,7 @@
  * Tes pembatasan akses rute Delivery Order (routes/deliveryOrderRoutes.js), dengan izin awal dari permissionDefaults:
  *  - daftar DO dan retur : PPIC, LOGISTIC, FINANCE
  *  - upload (preview dan commit): LOGISTIC saja
+ *  - catat pengiriman tidak tercatat (adjustments): LOGISTIC saja (izin DO/upload)
  *  - export Excel                : PPIC, LOGISTIC, FINANCE
  * Express diganti tiruan; middleware auth yang asli dipakai. Tidak menyentuh database.
  */
@@ -65,7 +66,8 @@ const POLICY = {
     'GET /estimated-po/returns': VIEWERS,
     'GET /export': VIEWERS,
     'POST /upload/preview': UPLOADERS,
-    'POST /upload/commit': UPLOADERS
+    'POST /upload/commit': UPLOADERS,
+    'POST /adjustments': UPLOADERS
 };
 
 const runAccess = async (handler, user) => {
@@ -106,3 +108,4 @@ test('akses tiap rute sesuai matriks peran', async () => {
         }
     }
 });
+
