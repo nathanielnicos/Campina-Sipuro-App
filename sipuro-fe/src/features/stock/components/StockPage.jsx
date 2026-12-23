@@ -27,14 +27,14 @@ const SubHeader = ({ sub }) => {
 const StockPage = () => {
     const {
         items, subs, dataUntil, loading, expanded,
-        searchInput, includeZero,
+        searchInput, includeZero, allStatuses,
         currentPage, pageSize, totalPages, totalItems,
-        toggleItem, handleSearchChange, handleIncludeZeroChange, handleResetFilter,
+        toggleItem, handleSearchChange, handleIncludeZeroChange, handleAllStatusesChange, handleResetFilter,
         handlePageChange, handleLimitChange
     } = useStock();
 
-    const columnCount = 2 + subs.length + 3;
-    const filterActive = Boolean(searchInput) || includeZero;
+    const columnCount = 2 + subs.length + 1;
+    const filterActive = Boolean(searchInput) || includeZero || allStatuses;
 
     return (
         <div style={{ fontFamily: 'sans-serif' }}>
@@ -58,6 +58,10 @@ const StockPage = () => {
                     <input type="checkbox" checked={includeZero} onChange={handleIncludeZeroChange} />
                     Show items and lots with zero stock
                 </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', paddingBottom: '8px', cursor: 'pointer' }}>
+                    <input type="checkbox" checked={allStatuses} onChange={handleAllStatusesChange} />
+                    Show all statuses
+                </label>
                 {filterActive && (
                     <button
                         type="button"
@@ -79,9 +83,7 @@ const StockPage = () => {
                                 {subs.map((sub) => (
                                     <th key={sub} style={headStyle}><SubHeader sub={sub} /></th>
                                 ))}
-                                <th style={{ ...headStyle, borderLeft: '1px solid #dee2e6' }}>WMS Total</th>
-                                <th style={headStyle}>Adjustment</th>
-                                <th style={headStyle}>SIPURO Stock</th>
+                                <th style={{ ...headStyle, borderLeft: '1px solid #dee2e6' }}>Total Stock</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -95,7 +97,7 @@ const StockPage = () => {
                                 items.map((item) => {
                                     const open = expanded[item.productId];
                                     return (
-                                        <ItemRows key={item.productId} item={item} subs={subs} open={open} columnCount={columnCount} onToggle={() => toggleItem(item.productId)} />
+                                        <ItemRows key={item.productId} item={item} subs={subs} open={open} showStatus={allStatuses} columnCount={columnCount} onToggle={() => toggleItem(item.productId)} />
                                     );
                                 })
                             )}
@@ -115,15 +117,16 @@ const StockPage = () => {
                     Data up to the last uploaded transaction{dataUntil ? <strong>: {dataUntil}</strong> : '.'}
                 </div>
                 <div>
-                    Quantities in Pcs, counting only GOOD lots. Adjustment is the quantity edit made on the Production Lot page;
-                    SIPURO Stock = WMS Total + Adjustment, the remaining quantity according to SIPURO.
+                    {allStatuses
+                        ? "Quantities in Pcs, counting lots of all statuses. A lot's status is its latest status in WMS."
+                        : 'Quantities in Pcs, counting only GOOD lots.'}
                 </div>
             </div>
         </div>
     );
 };
 
-const ItemRows = ({ item, subs, open, columnCount, onToggle }) => (
+const ItemRows = ({ item, subs, open, showStatus, columnCount, onToggle }) => (
     <>
         <tr style={{ borderBottom: '1px solid #e9ecef', backgroundColor: open ? '#f8fbff' : '#fff' }}>
             <td style={{ padding: '8px 4px 8px 10px' }}>
@@ -145,8 +148,6 @@ const ItemRows = ({ item, subs, open, columnCount, onToggle }) => (
                 <td key={sub} style={cellStyle}><Qty value={item.bySub[sub] || 0} /></td>
             ))}
             <td style={{ ...cellStyle, borderLeft: '1px solid #dee2e6', fontWeight: 'bold' }}><Qty value={item.total} /></td>
-            <td style={cellStyle}><Qty value={item.adjustment} /></td>
-            <td style={{ ...cellStyle, fontWeight: 'bold' }}><Qty value={item.sipuroStock} /></td>
         </tr>
         {open && open.loading && (
             <tr><td colSpan={columnCount} style={{ padding: '10px 10px 10px 42px', color: '#6c757d' }}>Loading lots...</td></tr>
@@ -160,13 +161,12 @@ const ItemRows = ({ item, subs, open, columnCount, onToggle }) => (
                 <td style={{ ...textCell, paddingLeft: '22px' }}>
                     <span style={{ fontWeight: 600 }}>{lot.lotNumber}</span>
                     {lot.expDate ? <span style={{ color: '#6c757d' }}> &middot; exp {lot.expDate}</span> : null}
+                    {showStatus && lot.status ? <span style={{ color: '#6c757d' }}> &middot; {lot.status}</span> : null}
                 </td>
                 {subs.map((sub) => (
                     <td key={sub} style={cellStyle}><Qty value={lot.bySub[sub] || 0} /></td>
                 ))}
                 <td style={{ ...cellStyle, borderLeft: '1px solid #dee2e6' }}><Qty value={lot.total} /></td>
-                <td style={cellStyle}><Qty value={lot.adjustment} /></td>
-                <td style={cellStyle}><Qty value={lot.sipuroStock} /></td>
             </tr>
         ))}
     </>

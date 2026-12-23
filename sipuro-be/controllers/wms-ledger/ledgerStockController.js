@@ -21,16 +21,17 @@ const assertLedgerEnabled = () => {
     }
 };
 
-const parseIncludeZero = (value) => ['1', 'true'].includes(asText(value).toLowerCase());
+const parseFlag = (value) => ['1', 'true'].includes(asText(value).toLowerCase());
 
 exports.listStock = async (req, res) => {
     try {
         assertLedgerEnabled();
         const { page, limit, offset } = parsePageParams(req.query, { defaultLimit: 10, maxLimit: 100 });
         const search = asText(req.query.search).slice(0, MAX_SEARCH_LENGTH);
-        const includeZero = parseIncludeZero(req.query.includeZero);
+        const includeZero = parseFlag(req.query.includeZero);
+        const allStatuses = parseFlag(req.query.allStatuses);
 
-        const result = await stock.getItemStock(db, { search, includeZero, offset, limit });
+        const result = await stock.getItemStock(db, { search, includeZero, allStatuses, offset, limit });
 
         return res.json({
             success: true,
@@ -55,9 +56,10 @@ exports.listStockLots = async (req, res) => {
     try {
         assertLedgerEnabled();
         const productId = parseIdParam(req.params.productId, 'product');
-        const includeZero = parseIncludeZero(req.query.includeZero);
+        const includeZero = parseFlag(req.query.includeZero);
+        const allStatuses = parseFlag(req.query.allStatuses);
 
-        const result = await stock.getLotStock(db, productId, { includeZero });
+        const result = await stock.getLotStock(db, productId, { includeZero, allStatuses });
         if (!result.product) {
             throw new BusinessError('Product not found.', 404);
         }

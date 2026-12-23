@@ -5,10 +5,9 @@
  *
  * Aturan (disepakati):
  *  - Stok sebuah pasangan item-lot = jumlah (Qty In - Qty Out) per Current Sub.
- *  - Hanya lot berstatus GOOD yang dihitung. Status lot = status baris TERBARU lot itu (Trans Date, lalu id),
- *    karena Status di laporan WMS adalah status lot saat file ditarik. Lot yang bukan GOOD belum menjadi stok.
- *  - "Penyesuaian SIPURO" = lots.adjusted_qty (hasil Edit Quantity di halaman Production Lot). Hanya lot yang ikut
- *    dihitung (GOOD) yang membawa penyesuaiannya. "Stok versi SIPURO" = stok WMS + penyesuaian, yaitu sisa lot menurut SIPURO.
+ *  - Bawaan hanya lot berstatus GOOD; dengan allStatuses semua status dihitung. Status lot = status baris TERBARU
+ *    lot itu (Trans Date, lalu id), karena Status di laporan WMS adalah status lot saat file ditarik.
+ *  - Total Stock = jumlah semua sub. Penyesuaian Edit Quantity (lots.adjusted_qty) tidak ikut.
  *  - Satuan Pcs (PAC di WMS = Pcs di SIPURO).
  *
  * Seluruh agregasi per (lot, sub) dilakukan satu query; pengelompokan per item dan per lot dikerjakan di sini
@@ -31,17 +30,24 @@ const toNumber = (value) => {
     return Number.isFinite(n) ? n : 0;
 };
 
-/** Stok per (id_product, lot, sub) untuk lot GOOD; productId opsional membatasi satu produk. */
-const loadStockLines = async (queryable, { productId = null } = {}) => {
+/** Stok per (id_product, lot, sub); productId opsional membatasi satu produk, allStatuses menghitung juga non-GOOD. */
+const loadStockLines = async (queryable, { productId = null, allStatuses = false } = {}) => {
     const productFilter = productId ? 'WHERE id_product = ?' : '';
+    const conditions = [];
     const params = [];
     if (productId) params.push(productId);
-    params.push(GOOD_STATUS);
-    if (productId) params.push(productId);
+    if (!allStatuses) {
+        conditions.push('latest.status = ?');
+        params.push(GOOD_STATUS);
+    }
+    if (productId) {
+        conditions.push('l.id_product = ?');
+        params.push(productId);
+    }
 
     const [rows] = await queryable.query(
         `SELECT l.id_product AS id_product, l.lot_num AS lot_num, l.current_sub AS current_sub,
-                SUM(l.qty_in - l.qty_out) AS qty, MAX(latest.exp_date) AS exp_date
+                SUM(l.qty_in - l.qty_out) AS qty, MAX(latest.exp_date) AS exp_date, MAX(latest.status) AS status
          FROM wms_ledger l
          JOIN (
              SELECT item_code, lot_num, status, DATE_FORMAT(exp_date, '%Y-%m-%d') AS exp_date
@@ -53,7 +59,7 @@ const loadStockLines = async (queryable, { productId = null } = {}) => {
              ) ranked
              WHERE rn = 1
          ) latest ON latest.item_code = l.item_code AND latest.lot_num = l.lot_num
-         WHERE latest.status = ? ${productId ? 'AND l.id_product = ?' : ''}
+         ${conditions.length ? `WHERE ${conditions.join(' AND ')}` : ''}
          GROUP BY l.id_product, l.lot_num, l.current_sub`,
         params
     );
@@ -63,19 +69,9 @@ const loadStockLines = async (queryable, { productId = null } = {}) => {
         lotNumber: r.lot_num,
         sub: r.current_sub ? r.current_sub : NO_SUB,
         qty: toNumber(r.qty),
-        expDate: r.exp_date || ''
+        expDate: r.exp_date || '',
+        status: r.status || ''
     }));
-};
-
-const adjustmentKey = (productId, lotNumber) => `${productId}|${lotNumber}`;
-
-/** Penyesuaian Edit Quantity per lot: Map<"idProduct|lot", qty>. Hanya lot yang pernah disesuaikan. */
-const loadAdjustments = async (queryable, { productId = null } = {}) => {
-    const [rows] = await queryable.query(
-        `SELECT id_product, lot_number, adjusted_qty FROM lots WHERE adjusted_qty <> 0${productId ? ' AND id_product = ?' : ''}`,
-        productId ? [productId] : []
-    );
-    return new Map(rows.map((r) => [adjustmentKey(Number(r.id_product), r.lot_number), toNumber(r.adjusted_qty)]));
 };
 
 const loadProducts = async (queryable) => {
@@ -97,40 +93,35 @@ const listSubs = (lines) => {
 
 const emptyBySub = (subs) => Object.fromEntries(subs.map((s) => [s, 0]));
 
-const isZeroRow = (row) => row.adjustment === 0 && Object.values(row.bySub).every((v) => v === 0);
+const isZeroRow = (row) => Object.values(row.bySub).every((v) => v === 0);
 
-/** Satu baris per lot: stok per sub, total WMS, penyesuaian, dan stok versi SIPURO. */
-const buildLotRows = (lines, adjustments, subs) => {
+/** Satu baris per lot: status, stok per sub, dan total. */
+const buildLotRows = (lines, subs) => {
     const lots = new Map();
     for (const line of lines) {
-        const key = adjustmentKey(line.productId, line.lotNumber);
+        const key = `${line.productId}|${line.lotNumber}`;
         if (!lots.has(key)) {
-            lots.set(key, { productId: line.productId, lotNumber: line.lotNumber, expDate: line.expDate, bySub: emptyBySub(subs) });
+            lots.set(key, { productId: line.productId, lotNumber: line.lotNumber, expDate: line.expDate, status: line.status, bySub: emptyBySub(subs) });
         }
         const lot = lots.get(key);
         lot.bySub[line.sub] += line.qty;
         if (!lot.expDate && line.expDate) lot.expDate = line.expDate;
     }
-    return [...lots.entries()].map(([key, lot]) => {
-        const total = Object.values(lot.bySub).reduce((a, b) => a + b, 0);
-        const adjustment = adjustments.get(key) || 0;
-        return { ...lot, total, adjustment, sipuroStock: total + adjustment };
-    });
+    return [...lots.values()].map((lot) => ({ ...lot, total: Object.values(lot.bySub).reduce((a, b) => a + b, 0) }));
 };
 
 /** Satu baris per item dari baris lot. */
 const buildItemRows = (lotRows, products, subs) => {
     const items = new Map();
     for (const lot of lotRows) {
-        if (!items.has(lot.productId)) items.set(lot.productId, { productId: lot.productId, bySub: emptyBySub(subs), total: 0, adjustment: 0 });
+        if (!items.has(lot.productId)) items.set(lot.productId, { productId: lot.productId, bySub: emptyBySub(subs), total: 0 });
         const item = items.get(lot.productId);
         for (const sub of subs) item.bySub[sub] += lot.bySub[sub];
         item.total += lot.total;
-        item.adjustment += lot.adjustment;
     }
     return [...items.values()].map((item) => {
         const product = products.get(item.productId) || { productCode: '', productName: '' };
-        return { ...item, productCode: product.productCode, productName: product.productName, sipuroStock: item.total + item.adjustment };
+        return { ...item, productCode: product.productCode, productName: product.productName };
     });
 };
 
@@ -155,12 +146,12 @@ const byExpiryThenLot = (a, b) => {
  * Daftar stok per item (satu halaman).
  * @returns {{ items, subs, dataUntil, totalItems }}
  */
-const getItemStock = async (queryable, { search = '', includeZero = false, offset = 0, limit = 10 } = {}) => {
-    const [lines, adjustments, products, dataUntil] = await Promise.all([
-        loadStockLines(queryable), loadAdjustments(queryable), loadProducts(queryable), loadDataUntil(queryable)
+const getItemStock = async (queryable, { search = '', includeZero = false, allStatuses = false, offset = 0, limit = 10 } = {}) => {
+    const [lines, products, dataUntil] = await Promise.all([
+        loadStockLines(queryable, { allStatuses }), loadProducts(queryable), loadDataUntil(queryable)
     ]);
     const subs = listSubs(lines);
-    const all = buildItemRows(buildLotRows(lines, adjustments, subs), products, subs)
+    const all = buildItemRows(buildLotRows(lines, subs), products, subs)
         .filter((item) => matchesSearch(item, search))
         .filter((item) => includeZero || !isZeroRow(item))
         .sort(byCode);
@@ -171,12 +162,12 @@ const getItemStock = async (queryable, { search = '', includeZero = false, offse
  * Stok per lot untuk satu produk (semua lot, tanpa halaman: satu produk hanya punya puluhan sampai ratusan lot).
  * @returns {{ lots, subs, dataUntil, product }} product null bila id tidak dikenal
  */
-const getLotStock = async (queryable, productId, { includeZero = false } = {}) => {
-    const [lines, adjustments, products, dataUntil] = await Promise.all([
-        loadStockLines(queryable, { productId }), loadAdjustments(queryable, { productId }), loadProducts(queryable), loadDataUntil(queryable)
+const getLotStock = async (queryable, productId, { includeZero = false, allStatuses = false } = {}) => {
+    const [lines, products, dataUntil] = await Promise.all([
+        loadStockLines(queryable, { productId, allStatuses }), loadProducts(queryable), loadDataUntil(queryable)
     ]);
     const subs = listSubs(lines);
-    const lots = buildLotRows(lines, adjustments, subs)
+    const lots = buildLotRows(lines, subs)
         .filter((lot) => includeZero || !isZeroRow(lot))
         .sort(byExpiryThenLot);
     return { lots, subs, dataUntil, product: products.get(productId) || null };
@@ -184,6 +175,6 @@ const getLotStock = async (queryable, productId, { includeZero = false } = {}) =
 
 module.exports = {
     GOOD_STATUS, KNOWN_SUBS, NO_SUB,
-    loadStockLines, loadAdjustments, loadProducts, loadDataUntil,
+    loadStockLines, loadProducts, loadDataUntil,
     listSubs, buildLotRows, buildItemRows, isZeroRow, getItemStock, getLotStock
 };

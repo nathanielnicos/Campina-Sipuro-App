@@ -15,6 +15,7 @@ export const useStock = () => {
     const [searchInput, setSearchInput] = useState('');
     const [search, setSearch] = useState('');
     const [includeZero, setIncludeZero] = useState(false);
+    const [allStatuses, setAllStatuses] = useState(false);
 
     const [currentPage, setCurrentPage] = useState(1);
     const [pageSize, setPageSize] = useState(10);
@@ -40,7 +41,7 @@ export const useStock = () => {
         const requestId = ++itemsRequestRef.current;
         setLoading(true);
         try {
-            const res = await getStockItems({ page: currentPage, limit: pageSize, search, includeZero });
+            const res = await getStockItems({ page: currentPage, limit: pageSize, search, includeZero, allStatuses });
             if (requestId !== itemsRequestRef.current) return;
             if (res.success) {
                 setItems(res.data);
@@ -60,7 +61,7 @@ export const useStock = () => {
         } finally {
             if (requestId === itemsRequestRef.current) setLoading(false);
         }
-    }, [currentPage, pageSize, search, includeZero, showAlert]);
+    }, [currentPage, pageSize, search, includeZero, allStatuses, showAlert]);
 
     // Daftar berubah (halaman, pencarian, filter): lot yang terbuka dimuat ulang saat dibuka lagi
     useEffect(() => {
@@ -83,7 +84,7 @@ export const useStock = () => {
         lotsRequestRef.current[productId] = requestId;
         setExpanded((prev) => ({ ...prev, [productId]: { loading: true, lots: [] } }));
         try {
-            const res = await getStockLots(productId, { includeZero });
+            const res = await getStockLots(productId, { includeZero, allStatuses });
             if (lotsRequestRef.current[productId] !== requestId) return;
             setExpanded((prev) => (prev[productId] ? { ...prev, [productId]: { loading: false, lots: res.success ? res.data : [] } } : prev));
         } catch (err) {
@@ -109,10 +110,16 @@ export const useStock = () => {
         setCurrentPage(1);
     };
 
+    const handleAllStatusesChange = (e) => {
+        setAllStatuses(e.target.checked);
+        setCurrentPage(1);
+    };
+
     const handleResetFilter = () => {
         setSearchInput('');
         setSearch('');
         setIncludeZero(false);
+        setAllStatuses(false);
         setCurrentPage(1);
     };
 
@@ -127,9 +134,9 @@ export const useStock = () => {
 
     return {
         items, subs, dataUntil, loading, expanded,
-        searchInput, includeZero,
+        searchInput, includeZero, allStatuses,
         currentPage, pageSize, totalPages, totalItems,
-        toggleItem, handleSearchChange, handleIncludeZeroChange, handleResetFilter,
+        toggleItem, handleSearchChange, handleIncludeZeroChange, handleAllStatusesChange, handleResetFilter,
         handlePageChange, handleLimitChange
     };
 };

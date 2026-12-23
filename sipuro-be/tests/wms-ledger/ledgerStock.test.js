@@ -1,6 +1,6 @@
 'use strict';
 
-// Halaman stok per sub inventory: layanan (pengelompokan, penyesuaian, penyaringan), controller, rute, dan izin menu STOCK.
+// Halaman stok per sub inventory: layanan (pengelompokan, status, penyaringan), controller, rute, dan izin menu STOCK.
 // Database ditiru; kebenaran SQL-nya diperiksa terpisah terhadap data nyata.
 process.env.LEDGER_ENABLED = 'true';
 
@@ -22,10 +22,6 @@ const fakeDb = {
             const productId = /AND l\.id_product = \?/.test(text) ? params[params.length - 1] : null;
             return [state.lines.filter((r) => productId === null || r.id_product === productId)];
         }
-        if (/FROM lots/.test(text)) {
-            const productId = /AND id_product = \?/.test(text) ? params[0] : null;
-            return [state.lots.filter((r) => productId === null || r.id_product === productId)];
-        }
         if (/FROM products/.test(text)) return [state.products];
         if (/MAX\(trans_date\)/.test(text)) return [[{ data_until: state.dataUntil }]];
         return [[]];
@@ -44,7 +40,7 @@ const router = require('../../routes/wmsLedgerRoutes');
 const { MENUS } = require('../../services/access-permission/permissionCatalog');
 const { DEFAULT_PERMISSIONS } = require('../../services/access-permission/permissionDefaults');
 
-const line = (id_product, lot_num, current_sub, qty, exp_date = '2027-11-07') => ({ id_product, lot_num, current_sub, qty: String(qty), exp_date });
+const line = (id_product, lot_num, current_sub, qty, exp_date = '2027-11-07') => ({ id_product, lot_num, current_sub, qty: String(qty), exp_date, status: 'GOOD' });
 const makeRes = () => {
     const res = { code: 200, body: null };
     res.status = (c) => { res.code = c; return res; };
@@ -73,24 +69,20 @@ test.beforeEach(() => {
             line(3, 'FZ0-270101', 'RKT-WHS-01', 0),
             line(3, 'FZ0-270101', 'RKT-STG-01', 0)
         ],
-        lots: [
-            { id_product: 1, lot_number: 'FM0-271107', adjusted_qty: -5 },
-            { id_product: 1, lot_number: 'FM0-999999', adjusted_qty: -50 } // lot tidak GOOD / tidak ada di ledger: tidak dihitung
-        ],
         dataUntil: '2026-12-18 08:57:06'
     };
 });
 
-test('lot: stok per sub, total, penyesuaian, dan stok versi SIPURO; penyesuaian hanya untuk lot yang dihitung', async () => {
+test('lot: stok per sub, total, dan status; penyesuaian Edit Quantity tidak ikut', async () => {
     const result = await stock.getLotStock(fakeDb, 1, { includeZero: true });
     const lot = result.lots.find((l) => l.lotNumber === 'FM0-271107');
     assert.equal(lot.bySub['RKT-WHS-01'], 100);
     assert.equal(lot.bySub['RKT-STG-01'], 20);
     assert.equal(lot.bySub['RKT-QRT-01'], -5);
     assert.equal(lot.total, 115);
-    assert.equal(lot.adjustment, -5);
-    assert.equal(lot.sipuroStock, 110);
-    assert.ok(!result.lots.some((l) => l.lotNumber === 'FM0-999999'));
+    assert.equal(lot.status, 'GOOD');
+    assert.ok(!('adjustment' in lot) && !('sipuroStock' in lot));
+    assert.ok(!queries.some((q) => /FROM lots/.test(q.sql)));
 });
 
 test('kolom sub: sembilan sub dikenal selalu ada berurutan tetap, sub tak dikenal menyusul, tanpa sub bernama (none)', async () => {
@@ -108,15 +100,13 @@ test('lot diurutkan menurut kedaluwarsa terdekat (FEFO), tanpa tanggal di akhir'
     assert.deepEqual(lots.map((l) => l.lotNumber), ['FM0-270101', 'FM0-271107', 'FM0-280101', 'FM0-271001']);
 });
 
-test('item: jumlah semua lot per sub, total, penyesuaian, dan stok versi SIPURO; urut kode produk', async () => {
+test('item: jumlah semua lot per sub, total; urut kode produk', async () => {
     const result = await stock.getItemStock(fakeDb, { includeZero: true, offset: 0, limit: 10 });
     assert.deepEqual(result.items.map((i) => i.productCode), ['FG-AA-00002', 'FG-MC-00026', 'FG-ZZ-00003']);
     const item = result.items.find((i) => i.productId === 1);
     assert.equal(item.bySub['RKT-WHS-01'], 147);
     assert.equal(item.bySub['RKT-STG-01'], 20);
     assert.equal(item.total, 100 + 20 - 5 + 40 + 7 + 3 + 1);
-    assert.equal(item.adjustment, -5);
-    assert.equal(item.sipuroStock, item.total - 5);
     assert.equal(item.productName, 'MINI CONE');
     assert.equal(result.dataUntil, '2026-12-18 08:57:06');
 });
@@ -132,15 +122,6 @@ test('stok nol disembunyikan bawaan (item dan lot), ditampilkan bila diminta', a
     const lots = await stock.getLotStock(fakeDb, 1);
     assert.ok(!lots.lots.some((l) => l.lotNumber === 'FM0-ZERO'));
     assert.ok((await stock.getLotStock(fakeDb, 1, { includeZero: true })).lots.some((l) => l.lotNumber === 'FM0-ZERO'));
-});
-
-test('lot bernilai nol tetapi punya penyesuaian tetap tampil (selisih dengan WMS harus terlihat)', async () => {
-    state.lines.push(line(2, 'FA0-ADJ', 'RKT-WHS-01', 0));
-    state.lots.push({ id_product: 2, lot_number: 'FA0-ADJ', adjusted_qty: -5 });
-    const { lots } = await stock.getLotStock(fakeDb, 2);
-    const adj = lots.find((l) => l.lotNumber === 'FA0-ADJ');
-    assert.equal(adj.total, 0);
-    assert.equal(adj.sipuroStock, -5);
 });
 
 test('pencarian menurut kode atau nama (tanpa membedakan huruf besar kecil); halaman dan total', async () => {
@@ -167,6 +148,20 @@ test('SQL: hanya lot GOOD berdasarkan baris terbaru lot; produk dibatasi di dala
     queries = [];
     await stock.getItemStock(fakeDb, {});
     assert.deepEqual(queries.find((x) => /FROM wms_ledger l JOIN/.test(x.sql)).params, ['GOOD']);
+});
+
+test('SQL: allStatuses tidak menyaring status; produk tetap dibatasi', async () => {
+    await stock.getLotStock(fakeDb, 1, { allStatuses: true });
+    let q = queries.find((x) => /FROM wms_ledger l JOIN/.test(x.sql));
+    assert.doesNotMatch(q.sql, /latest\.status = \?/);
+    assert.match(q.sql, /WHERE l\.id_product = \?/);
+    assert.deepEqual(q.params, [1, 1]);
+
+    queries = [];
+    await listStock({ query: { allStatuses: '1' } }, makeRes());
+    q = queries.find((x) => /FROM wms_ledger l JOIN/.test(x.sql));
+    assert.doesNotMatch(q.sql, /latest\.status = \?/);
+    assert.deepEqual(q.params, []);
 });
 
 test('controller daftar: bentuk respons, halaman, batas, pencarian, includeZero', async () => {

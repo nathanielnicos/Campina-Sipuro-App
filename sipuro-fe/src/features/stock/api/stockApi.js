@@ -4,17 +4,17 @@ import apiClient from '../../../shared/services/apiClient';
 const BASE = '/wms-ledger/stock';
 
 // Satu halaman item: { success, data: [item], meta: { subs, dataUntil }, pagination }
-export const getStockItems = async ({ page, limit, search, includeZero }) => {
+export const getStockItems = async ({ page, limit, search, includeZero, allStatuses }) => {
     const res = await apiClient.get(BASE, {
-        params: { page, limit, search: search || undefined, includeZero: includeZero ? 1 : 0 }
+        params: { page, limit, search: search || undefined, includeZero: includeZero ? 1 : 0, allStatuses: allStatuses ? 1 : 0 }
     });
     return res.data;
 };
 
 // Semua lot sebuah item: { success, data: [lot], meta: { subs, dataUntil, productCode, productName } }
-export const getStockLots = async (productId, { includeZero }) => {
+export const getStockLots = async (productId, { includeZero, allStatuses }) => {
     const res = await apiClient.get(`${BASE}/${productId}/lots`, {
-        params: { includeZero: includeZero ? 1 : 0 }
+        params: { includeZero: includeZero ? 1 : 0, allStatuses: allStatuses ? 1 : 0 }
     });
     return res.data;
 };
