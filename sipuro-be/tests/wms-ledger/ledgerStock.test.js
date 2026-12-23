@@ -95,8 +95,8 @@ test('lot: stok per sub, total, penyesuaian, dan stok versi SIPURO; penyesuaian 
 
 test('kolom sub: sembilan sub dikenal selalu ada berurutan tetap, sub tak dikenal menyusul, tanpa sub bernama (none)', async () => {
     const { subs, lots } = await stock.getLotStock(fakeDb, 1, { includeZero: true });
-    assert.deepEqual(subs.slice(0, 9), [...stock.KNOWN_SUBS]);
-    assert.deepEqual(subs.slice(9), ['(none)', 'RKT-ODD-99']);
+    assert.deepEqual(subs.slice(0, stock.KNOWN_SUBS.length), [...stock.KNOWN_SUBS]);
+    assert.deepEqual(subs.slice(stock.KNOWN_SUBS.length), ['(none)', 'RKT-ODD-99']);
     const odd = lots.find((l) => l.lotNumber === 'FM0-271001');
     assert.equal(odd.bySub['RKT-ODD-99'], 3);
     assert.equal(odd.bySub['(none)'], 1);
@@ -176,7 +176,7 @@ test('controller daftar: bentuk respons, halaman, batas, pencarian, includeZero'
     assert.equal(res.body.success, true);
     assert.deepEqual(res.body.data.map((i) => i.productCode), ['FG-MC-00026']);
     assert.deepEqual(res.body.pagination, { currentPage: 1, limit: 1, totalItems: 1, totalPages: 1 });
-    assert.equal(res.body.meta.subs.length, 11);
+    assert.equal(res.body.meta.subs.length, 13);
     assert.equal(res.body.meta.dataUntil, '2026-12-18 08:57:06');
 
     const all = makeRes();
@@ -235,4 +235,9 @@ test('server.js mendaftarkan /api/wms-ledger setelah requireAuth', () => {
     const ledgerAt = source.indexOf("app.use('/api/wms-ledger', wmsLedgerRoutes)");
     assert.ok(authAt > 0 && ledgerAt > authAt);
     assert.ok(source.includes("require('./routes/wmsLedgerRoutes')"));
+});
+
+test('urutan kolom sub inventory mengikuti urutan operasional', () => {
+    assert.deepEqual(stock.KNOWN_SUBS.map((s) => s.split('-')[1]),
+        ['PRO', 'WHS', 'VDR', 'STG', 'WHR', 'QRT', 'LAB', 'RWK', 'SCR', 'RND', 'PRD']);
 });

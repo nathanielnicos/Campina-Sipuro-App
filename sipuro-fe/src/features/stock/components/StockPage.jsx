@@ -1,6 +1,7 @@
 import { useStock } from '../hooks/useStock';
 import PaginationControl from '../../../shared/components/common/PaginationControl';
 import { formatQty } from '../../../shared/utils/formatters';
+import { getSubLabel } from '../constants/subLabels';
 
 const cellStyle = { padding: '8px 10px', textAlign: 'right', whiteSpace: 'nowrap' };
 const headStyle = { ...cellStyle, fontSize: '12px' };
@@ -10,6 +11,18 @@ const textCell = { padding: '8px 10px', whiteSpace: 'nowrap' };
 const Qty = ({ value }) => (
     <span style={{ color: value < 0 ? '#dc3545' : value === 0 ? '#adb5bd' : 'inherit' }}>{formatQty(value)}</span>
 );
+
+// Judul kolom: nama yang mudah dibaca, kode sub inventory kecil di bawahnya
+const SubHeader = ({ sub }) => {
+    const label = getSubLabel(sub);
+    if (!label) return sub;
+    return (
+        <>
+            <div>{label}</div>
+            <div style={{ fontSize: '10px', fontWeight: 'normal', color: '#6c757d' }}>{sub}</div>
+        </>
+    );
+};
 
 const StockPage = () => {
     const {
@@ -64,7 +77,7 @@ const StockPage = () => {
                                 <th style={{ padding: '10px', width: '32px' }} />
                                 <th style={{ padding: '10px' }}>Item</th>
                                 {subs.map((sub) => (
-                                    <th key={sub} style={headStyle}>{sub}</th>
+                                    <th key={sub} style={headStyle}><SubHeader sub={sub} /></th>
                                 ))}
                                 <th style={{ ...headStyle, borderLeft: '1px solid #dee2e6' }}>WMS Total</th>
                                 <th style={headStyle}>Adjustment</th>

@@ -17,10 +17,10 @@
 
 const GOOD_STATUS = 'GOOD';
 
-// Urutan kolom sub inventory yang tetap tampil walau stoknya nol; sub lain yang ditemukan di data ditambahkan di belakangnya.
+// Urutan kolom = urutan operasional (alur utama, retur, QC, lainnya). Kolom sub inventory yang tetap tampil walau stoknya nol; sub lain yang ditemukan di data ditambahkan di belakangnya.
 const KNOWN_SUBS = Object.freeze([
-    'RKT-STG-01', 'RKT-WHS-01', 'RKT-PRO-01', 'RKT-QRT-01', 'RKT-LAB-01',
-    'RKT-WHR-01', 'RKT-RND-01', 'RKT-SCR-01', 'RKT-RWK-01'
+    'RKT-PRO-01', 'RKT-WHS-01', 'RKT-VDR-01', 'RKT-STG-01', 'RKT-WHR-01',
+    'RKT-QRT-01', 'RKT-LAB-01', 'RKT-RWK-01', 'RKT-SCR-01', 'RKT-RND-01', 'RKT-PRD-01'
 ]);
 
 // Baris ledger tanpa Current Sub dikelompokkan di sini
