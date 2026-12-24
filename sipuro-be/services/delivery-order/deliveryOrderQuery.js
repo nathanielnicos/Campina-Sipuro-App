@@ -390,4 +390,4 @@ const fetchDeliveryOrderPage = async (queryable, request) => {
     return { data: mode.shape(rows), totalItems };
 };
 
-module.exports = { fetchDeliveryOrderPage, shapeByDo, shapeByLot, shapeByReturn };
+module.exports = { fetchDeliveryOrderPage, loadLotLedger, shapeByDo, shapeByLot, shapeByReturn };

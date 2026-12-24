@@ -3,16 +3,18 @@ const { getWibDate } = require('../../../utils/dateHelper');
 const { sendControllerError } = require('../../../utils/businessError');
 const { parseDeliveryOrderExportRequest } = require('../../../services/delivery-order/deliveryOrderFilters');
 const { fetchExportData } = require('../../../services/delivery-order/deliveryOrderExportQuery');
+const { fetchLotExport } = require('../../../services/delivery-order/deliveryOrderExportLedger');
 const { buildExportWorkbookBuffer, buildExportFileName } = require('../../../services/delivery-order/deliveryOrderExportWorkbook');
 
 /**
- * Ekspor Delivery Order (pengiriman, retur, saldo lot) ke Excel dengan filter yang sama dengan daftar DO.
+ * Ekspor Delivery Order (pengiriman, retur, saldo lot, ledger lot) ke Excel dengan filter yang sama dengan daftar DO.
  */
 exports.exportDeliveryOrderExcel = async (req, res) => {
     try {
         const filters = parseDeliveryOrderExportRequest(req.query);
-        const data = await fetchExportData(sipuroDb, filters);
-        const buffer = buildExportWorkbookBuffer(data);
+        const data = await fetchExportData(sipuroDb, filters, { withLotBalance: false });
+        const lots = await fetchLotExport(sipuroDb, filters.lots);
+        const buffer = buildExportWorkbookBuffer({ ...data, ...lots });
         const filename = buildExportFileName(getWibDate());
 
         res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');

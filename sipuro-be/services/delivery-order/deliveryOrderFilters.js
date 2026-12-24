@@ -176,11 +176,13 @@ const parseDeliveryOrderRequest = (query = {}) => {
 
 /**
  * Parameter ekspor: pencarian yang sama dengan daftar; rentang DO menyaring pengiriman dan rentang Return menyaring
- * retur. Rentang Completed tidak dipakai. Tanpa mode tampilan dan tanpa halaman.
+ * retur. Data lot (lots) memakai filter yang sama dengan tampilan Lot Number, termasuk rentang Completed.
+ * Tanpa mode tampilan dan tanpa halaman.
  */
 const parseDeliveryOrderExportRequest = (query = {}) => {
-    const { doRange, returnRange } = parseDateRanges(query);
+    const { doRange, returnRange, completed } = parseDateRanges(query);
     return {
+        lots: buildLotFilters(query, doRange, returnRange, completed),
         deliveries: buildDoFilters(query, doRange),
         returns: buildReturnFilters(query, returnRange)
     };

@@ -8,7 +8,9 @@
  * Kode produksi apa adanya, sama dengan tampilan Lot Number, sehingga angkanya bisa dijumlah di pivot.
  * Sisa kuota kirim = teralokasi - terkirim bersih (terkirim - retur): retur membuka kuota kirim lagi.
  * Tidak dibatasi 0: nilai negatif berarti kode itu mengirim melebihi alokasinya sendiri.
- * Dua kolom terakhir: Lot Qty (produksi bersih lot dari upload) dan Stock Balance (Lot Qty - terkirim bersih),
+ * Sheet "Lot Ledger": satu baris per pergerakan lot; jumlah Qty per lot = saldo akhir, Balance = saldo berjalan.
+ * Kolom Other Out = keluar selain DO (Miscellaneous, stok retur / scrap, pengiriman tidak tercatat).
+ * Dua kolom sebelumnya: Lot Qty (produksi bersih lot dari upload) dan Stock Balance (Lot Qty - terkirim bersih),
  * sama dengan Qty Lot dan Sisa di tampilan Lot Number.
  */
 
@@ -46,7 +48,22 @@ const LOT_BALANCE_HEADERS = [
     'Returned (Pcs)',
     'Remaining Quota (Pcs)',
     'Lot Qty (Pcs)',
-    'Stock Balance (Pcs)'
+    'Stock Balance (Pcs)',
+    'Other Out (Pcs)'
+];
+
+const LOT_LEDGER_HEADERS = [
+    'Lot Number',
+    'Product Code',
+    'Product Name',
+    'Completed Date',
+    'Exp Date',
+    'Type',
+    'Reference',
+    'Date',
+    'Qty (Pcs)',
+    'Qty (Ctn)',
+    'Balance (Pcs)'
 ];
 
 const blankIfEmpty = (value) => (value === null || value === undefined || value === '' ? null : value);
@@ -86,6 +103,7 @@ const buildLotBalanceRows = (lotBalance) => [
         const delivered = Number(r.delivered_qty) || 0;
         const returned = Number(r.returned_qty) || 0;
         const lotQty = Number(r.lot_qty) || 0;
+        const otherOut = Number(r.other_out_qty) || 0;
         return [
             blankIfEmpty(r.product_code),
             blankIfEmpty(r.product_name),
@@ -95,9 +113,27 @@ const buildLotBalanceRows = (lotBalance) => [
             returned,
             allocated - (delivered - returned),
             lotQty,
-            lotQty - (delivered - returned)
+            lotQty - (delivered - returned) - otherOut,
+            otherOut
         ];
     })
+];
+
+const buildLotLedgerRows = (lotLedger) => [
+    LOT_LEDGER_HEADERS,
+    ...lotLedger.map((r) => [
+        blankIfEmpty(r.lot_number),
+        blankIfEmpty(r.product_code),
+        blankIfEmpty(r.product_name),
+        toExcelDate(r.completed_at),
+        toExcelDate(r.expired_date, { dateOnly: true }),
+        blankIfEmpty(r.type),
+        blankIfEmpty(r.reference),
+        toExcelDate(r.entry_at),
+        Number(r.qty_pcs) || 0,
+        Number(r.qty_ctn) || 0,
+        Number(r.balance_pcs) || 0
+    ])
 ];
 
 const addSheet = (workbook, name, rows, widths) => {
@@ -107,12 +143,13 @@ const addSheet = (workbook, name, rows, widths) => {
     XLSX.utils.book_append_sheet(workbook, sheet, name);
 };
 
-const buildExportWorkbookBuffer = ({ deliveries, returns, lotBalance }) => {
+const buildExportWorkbookBuffer = ({ deliveries, returns, lotBalance, lotLedger }) => {
     const workbook = XLSX.utils.book_new();
     addSheet(workbook, 'Deliveries', buildDeliveryRows(deliveries), [22, 22, 18, 45, 20, 22, 18, 14, 14]);
     addSheet(workbook, 'Returns', buildReturnRows(returns), [22, 22, 18, 45, 20, 14, 14]);
-    addSheet(workbook, 'Lot Balance', buildLotBalanceRows(lotBalance), [18, 45, 20, 18, 18, 18, 22, 16, 20]);
-    return XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
+    addSheet(workbook, 'Lot Balance', buildLotBalanceRows(lotBalance), [18, 45, 20, 18, 18, 18, 22, 16, 20, 18]);
+    if (lotLedger) addSheet(workbook, 'Lot Ledger', buildLotLedgerRows(lotLedger), [20, 18, 45, 22, 14, 22, 22, 22, 14, 14, 14]);
+    return XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx', compression: true });
 };
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -125,6 +162,8 @@ module.exports = {
     DELIVERY_HEADERS,
     RETURN_HEADERS,
     LOT_BALANCE_HEADERS,
+    LOT_LEDGER_HEADERS,
+    buildLotLedgerRows,
     buildDeliveryRows,
     buildReturnRows,
     buildLotBalanceRows,

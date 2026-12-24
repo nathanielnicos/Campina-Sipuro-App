@@ -22,6 +22,7 @@ const fakeDb = {
         const text = sql.replace(/\s+/g, ' ').trim();
         state.queries.push({ sql: text, params });
         if (state.dbError) throw state.dbError;
+        if (/^SELECT l\.lot_number AS key_id/.test(text)) return [[]];
         if (/^SELECT COUNT\(\*\) AS total FROM \(SELECT 1/.test(text)) return [[{ total: state.counts[0] }]];
         if (/^SELECT COUNT\(\*\) AS total FROM delivery_returns/.test(text)) return [[{ total: state.counts[1] }]];
         if (/^SELECT d\.do_number/.test(text)) return [state.deliveries];
@@ -196,8 +197,8 @@ test('workbook: tiga sheet datar; sisa kuota = teralokasi - terkirim bersih (ret
     assert.equal(delivery[6].z, 'yyyy-mm-dd'); // expired: hanya tanggal
     assert.equal(delivery[7], 30);
     assert.equal(delivery[8], 2.5);
-    assert.deepEqual(sheets[2].aoa[1].slice(3), [100, 60, 5, 45, 120, 65]);
-    assert.equal(sheets[2].filter.ref, 'A1:I2');
+    assert.deepEqual(sheets[2].aoa[1].slice(3), [100, 60, 5, 45, 120, 65, 0]);
+    assert.equal(sheets[2].filter.ref, 'A1:J2');
     assert.equal(sheets[0].filter.ref, 'A1:I2');
     // sheet pengiriman tidak membawa nilai tingkat lot
     assert.ok(!wb.DELIVERY_HEADERS.some((h) => /Allocated|Remaining|Delivered|Returned/.test(h)));
@@ -214,9 +215,9 @@ test('workbook: Stock Balance = Lot Qty - terkirim bersih; kolom lama tidak berg
         { product_code: 'P1', product_name: 'Produk 1', lot_number: 'L2', allocated_qty: 10, delivered_qty: 0, returned_qty: 0 }
     ]);
     assert.deepEqual(wb.LOT_BALANCE_HEADERS.slice(0, 7), ['Product Code', 'Product Name', 'Lot Number', 'Allocated (Pcs)', 'Delivered (Pcs)', 'Returned (Pcs)', 'Remaining Quota (Pcs)']);
-    assert.deepEqual(wb.LOT_BALANCE_HEADERS.slice(7), ['Lot Qty (Pcs)', 'Stock Balance (Pcs)']);
-    assert.deepEqual(rows[1].slice(3), [100, 100, 44, 44, 100, 44]);
-    assert.deepEqual(rows[2].slice(3), [10, 0, 0, 10, 0, 0]);
+    assert.deepEqual(wb.LOT_BALANCE_HEADERS.slice(7), ['Lot Qty (Pcs)', 'Stock Balance (Pcs)', 'Other Out (Pcs)']);
+    assert.deepEqual(rows[1].slice(3), [100, 100, 44, 44, 100, 44, 0]);
+    assert.deepEqual(rows[2].slice(3), [10, 0, 0, 10, 0, 0, 0]);
 });
 
 test('workbook: sisa kuota tidak dibatasi 0 (agar pivot menjumlah benar), sel kosong menjadi null, data kosong tetap punya header', () => {
@@ -226,6 +227,26 @@ test('workbook: sisa kuota tidak dibatasi 0 (agar pivot menjumlah benar), sel ko
     const empty = JSON.parse(wb.buildExportWorkbookBuffer({ deliveries: [], returns: [], lotBalance: [] }).toString());
     assert.equal(empty.sheets[0].aoa.length, 1);
     assert.equal(empty.sheets[0].filter.ref, 'A1:I1');
+});
+
+test('ledger lot: ringkasan dan sheet Lot Ledger sama dengan saldo layar', () => {
+    const { toLedgerRow, summarizeLots } = require('../../services/delivery-order/deliveryOrderExportLedger');
+    const row = (entry_type, qty_pcs, signed_qty_pcs, balance_pcs, o = {}) => ({
+        entry_type, qty_pcs, signed_qty_pcs, signed_qty_ctn: 0, balance_pcs, product_code: 'P1', product_name: 'Produk 1',
+        lot_number: 'L1', qty_lot: 100, entry_number: null, actual_completed_datetime: '2026-09-01 10:00:00', ...o
+    });
+    const rows = [
+        row('LOT', 100, 100, 100), row('DO', 60, -60, 40), row('RETURN', 10, 10, 50),
+        row('MISC', 5, -5, 45), row('HELD', 10, -10, 35, { entry_number: 'RKT-WHR-01' })
+    ];
+    const [lot] = summarizeLots(rows, new Map());
+    assert.deepEqual([lot.delivered_qty, lot.returned_qty, lot.other_out_qty], [60, 10, 15]);
+    assert.equal(wb.buildLotBalanceRows([lot])[1][8], 35);
+
+    const ledger = rows.map(toLedgerRow);
+    assert.equal(ledger.reduce((sum, r) => sum + r.qty_pcs, 0), 35);
+    assert.equal(ledger[4].type, 'Held in Returns');
+    assert.deepEqual(wb.buildLotLedgerRows(ledger)[0], wb.LOT_LEDGER_HEADERS);
 });
 
 test('nama file memakai waktu WIB', () => {

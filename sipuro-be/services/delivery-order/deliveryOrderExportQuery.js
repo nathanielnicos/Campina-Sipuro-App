@@ -109,7 +109,7 @@ const buildLotBalance = async (db, deliveryRows, returnRows) => {
 /**
  * @param {{ deliveries: {whereSql, params}, returns: {whereSql, params} }} filters hasil parseDeliveryOrderExportRequest
  */
-const fetchExportData = async (db, { deliveries, returns }) => {
+const fetchExportData = async (db, { deliveries, returns }, { withLotBalance = true } = {}) => {
     const total = await countRows(db, deliveries, returns);
     if (total > MAX_EXPORT_ROWS) {
         throw new BusinessError(
@@ -150,7 +150,7 @@ const fetchExportData = async (db, { deliveries, returns }) => {
         returns.params
     );
 
-    const lotBalance = await buildLotBalance(db, deliveryRows, returnRows);
+    const lotBalance = withLotBalance ? await buildLotBalance(db, deliveryRows, returnRows) : [];
 
     return { deliveries: deliveryRows, returns: returnRows, lotBalance };
 };
