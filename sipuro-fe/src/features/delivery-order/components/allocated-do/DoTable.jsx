@@ -44,7 +44,7 @@ const DoTable = ({ reloadTrigger }) => {
 
     const [showEstimatedPo, setShowEstimatedPo] = useState(false);
 
-    // Hanya rentang yang berlaku di tampilan aktif yang dikirim; ekspor hanya memakai rentang DO dan Return
+    // Hanya rentang yang berlaku di tampilan aktif yang dikirim; ekspor memakai rentang yang aktif
     const rangeEnabled = rangeEnabledFor(viewMode);
     const tableData = useDeliveryOrderTable(reloadTrigger, { searchQuery, ...rangeParams(viewMode, ranges) }, viewMode);
     const exportData = useDeliveryOrderExport({ searchQuery, ...rangeParams(viewMode, ranges, EXPORT_RANGE_KEYS) });

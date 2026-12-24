@@ -30,8 +30,8 @@ const ENABLED_BY_VIEW = {
     READY: ['completed']
 };
 
-// Ekspor memuat pengiriman dan retur: hanya rentang DO dan Return yang dipakai (Completed tidak)
-export const EXPORT_RANGE_KEYS = ['do', 'return'];
+// Ekspor: rentang DO menyaring pengiriman, Return menyaring retur, dan ketiganya memilih lot seperti tampilan Lot Number
+export const EXPORT_RANGE_KEYS = ['do', 'return', 'completed'];
 
 export const rangeEnabledFor = (viewMode) => {
     const enabled = ENABLED_BY_VIEW[viewMode] || ENABLED_BY_VIEW.DO;
