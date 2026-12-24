@@ -45,7 +45,8 @@ const toLedgerRow = (row) => ({
     entry_at: dateText(row.entry_type === 'LOT' ? row.actual_completed_datetime : row.entry_datetime),
     qty_pcs: row.signed_qty_pcs,
     qty_ctn: row.signed_qty_ctn,
-    balance_pcs: row.balance_pcs
+    balance_pcs: row.balance_pcs,
+    note: row.data_note || null
 });
 
 /** Ringkasan per (produk, lot) dari baris ledger; allocated = Map stockKey -> qty (fungsi murni). */
@@ -57,7 +58,8 @@ const summarizeLots = (rows, allocated) => {
             lots.set(key, {
                 product_code: row.product_code, product_name: row.product_name, lot_number: row.lot_number,
                 allocated_qty: Number(allocated.get(key)) || 0,
-                delivered_qty: 0, returned_qty: 0, lot_qty: Number(row.qty_lot) || 0, other_out_qty: 0
+                delivered_qty: 0, returned_qty: 0, lot_qty: Number(row.qty_lot) || 0, other_out_qty: 0,
+                note: row.data_note || null
             });
         }
         const lot = lots.get(key);

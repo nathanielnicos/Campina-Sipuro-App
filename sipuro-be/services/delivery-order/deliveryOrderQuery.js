@@ -151,6 +151,8 @@ const shapeByLot = (ledgerRows, lotRows = [], keys = null) => {
             product_name: product.product_name,
             actual_completed_datetime: info.actual_completed_datetime || null,
             expired_date: info.expired_date || null,
+            // Alasan bila angka SIPURO berbeda dari ledger WMS (mis. konversi satuan data lama)
+            data_note: info.data_note || null,
             qty_lot: qtyLot,
             qty_lot_ctn: ctnOf(qtyLot, pcsPerCtn),
             lot_balance_pcs: finalBalance,
@@ -249,7 +251,8 @@ const LOT_INFO_SQL = `SELECT l.lot_number ${COLLATE} AS lot_number, l.id_product
         MIN(l.actual_completed_datetime) AS actual_completed_datetime,
         MIN(l.expired_date) AS expired_date,
         COALESCE(MAX(pr.net_all), 0) + COALESCE(MAX(l.adjusted_qty), 0) AS qty_lot,
-        COALESCE(SUM(al.allocated), 0) AS allocated_qty
+        COALESCE(SUM(al.allocated), 0) AS allocated_qty,
+        MAX(l.data_note) AS data_note
     FROM lots l
     JOIN products p ON p.id_product = l.id_product
     LEFT JOIN (

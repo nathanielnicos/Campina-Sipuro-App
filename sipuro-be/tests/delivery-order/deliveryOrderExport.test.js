@@ -197,8 +197,8 @@ test('workbook: tiga sheet datar; sisa kuota = teralokasi - terkirim bersih (ret
     assert.equal(delivery[6].z, 'yyyy-mm-dd'); // expired: hanya tanggal
     assert.equal(delivery[7], 30);
     assert.equal(delivery[8], 2.5);
-    assert.deepEqual(sheets[2].aoa[1].slice(3), [100, 60, 5, 45, 120, 65, 0]);
-    assert.equal(sheets[2].filter.ref, 'A1:J2');
+    assert.deepEqual(sheets[2].aoa[1].slice(3, 10), [100, 60, 5, 45, 120, 65, 0]);
+    assert.equal(sheets[2].filter.ref, 'A1:K2');
     assert.equal(sheets[0].filter.ref, 'A1:I2');
     // sheet pengiriman tidak membawa nilai tingkat lot
     assert.ok(!wb.DELIVERY_HEADERS.some((h) => /Allocated|Remaining|Delivered|Returned/.test(h)));
@@ -215,9 +215,9 @@ test('workbook: Stock Balance = Lot Qty - terkirim bersih; kolom lama tidak berg
         { product_code: 'P1', product_name: 'Produk 1', lot_number: 'L2', allocated_qty: 10, delivered_qty: 0, returned_qty: 0 }
     ]);
     assert.deepEqual(wb.LOT_BALANCE_HEADERS.slice(0, 7), ['Product Code', 'Product Name', 'Lot Number', 'Allocated (Pcs)', 'Delivered (Pcs)', 'Returned (Pcs)', 'Remaining Quota (Pcs)']);
-    assert.deepEqual(wb.LOT_BALANCE_HEADERS.slice(7), ['Lot Qty (Pcs)', 'Stock Balance (Pcs)', 'Other Out (Pcs)']);
-    assert.deepEqual(rows[1].slice(3), [100, 100, 44, 44, 100, 44, 0]);
-    assert.deepEqual(rows[2].slice(3), [10, 0, 0, 10, 0, 0, 0]);
+    assert.deepEqual(wb.LOT_BALANCE_HEADERS.slice(7), ['Lot Qty (Pcs)', 'Stock Balance (Pcs)', 'Other Out (Pcs)', 'Note']);
+    assert.deepEqual(rows[1].slice(3, 10), [100, 100, 44, 44, 100, 44, 0]);
+    assert.deepEqual(rows[2].slice(3, 10), [10, 0, 0, 10, 0, 0, 0]);
 });
 
 test('workbook: sisa kuota tidak dibatasi 0 (agar pivot menjumlah benar), sel kosong menjadi null, data kosong tetap punya header', () => {

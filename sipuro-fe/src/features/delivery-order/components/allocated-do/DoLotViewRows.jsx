@@ -112,6 +112,11 @@ const DoLotViewRows = ({ mappingList }) => {
                     </td>
                     <td style={{ ...cellStyle, minWidth: '220px' }}>
                         <ProductCell code={row.product_code} name={row.product_name} />
+                        {row.data_note && (
+                            <div style={{ marginTop: '4px', fontSize: '11px', fontStyle: 'italic', color: '#664d03' }}>
+                                Note: {row.data_note}
+                            </div>
+                        )}
                     </td>
                     <td style={{ ...cellStyle, whiteSpace: 'nowrap', fontSize: '12px' }}>{formatDateTime(row.actual_completed_datetime)}</td>
                     <td style={{ ...cellStyle, whiteSpace: 'nowrap', fontSize: '12px' }}>{formatDate(row.expired_date)}</td>

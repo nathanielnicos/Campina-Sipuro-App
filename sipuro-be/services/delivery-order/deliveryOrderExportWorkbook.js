@@ -49,7 +49,8 @@ const LOT_BALANCE_HEADERS = [
     'Remaining Quota (Pcs)',
     'Lot Qty (Pcs)',
     'Stock Balance (Pcs)',
-    'Other Out (Pcs)'
+    'Other Out (Pcs)',
+    'Note'
 ];
 
 const LOT_LEDGER_HEADERS = [
@@ -63,7 +64,8 @@ const LOT_LEDGER_HEADERS = [
     'Date',
     'Qty (Pcs)',
     'Qty (Ctn)',
-    'Balance (Pcs)'
+    'Balance (Pcs)',
+    'Note'
 ];
 
 const blankIfEmpty = (value) => (value === null || value === undefined || value === '' ? null : value);
@@ -114,7 +116,8 @@ const buildLotBalanceRows = (lotBalance) => [
             allocated - (delivered - returned),
             lotQty,
             lotQty - (delivered - returned) - otherOut,
-            otherOut
+            otherOut,
+            blankIfEmpty(r.note)
         ];
     })
 ];
@@ -132,7 +135,8 @@ const buildLotLedgerRows = (lotLedger) => [
         toExcelDate(r.entry_at),
         Number(r.qty_pcs) || 0,
         Number(r.qty_ctn) || 0,
-        Number(r.balance_pcs) || 0
+        Number(r.balance_pcs) || 0,
+        blankIfEmpty(r.note)
     ])
 ];
 
@@ -147,8 +151,8 @@ const buildExportWorkbookBuffer = ({ deliveries, returns, lotBalance, lotLedger 
     const workbook = XLSX.utils.book_new();
     addSheet(workbook, 'Deliveries', buildDeliveryRows(deliveries), [22, 22, 18, 45, 20, 22, 18, 14, 14]);
     addSheet(workbook, 'Returns', buildReturnRows(returns), [22, 22, 18, 45, 20, 14, 14]);
-    addSheet(workbook, 'Lot Balance', buildLotBalanceRows(lotBalance), [18, 45, 20, 18, 18, 18, 22, 16, 20, 18]);
-    if (lotLedger) addSheet(workbook, 'Lot Ledger', buildLotLedgerRows(lotLedger), [20, 18, 45, 22, 14, 22, 22, 22, 14, 14, 14]);
+    addSheet(workbook, 'Lot Balance', buildLotBalanceRows(lotBalance), [18, 45, 20, 18, 18, 18, 22, 16, 20, 18, 70]);
+    if (lotLedger) addSheet(workbook, 'Lot Ledger', buildLotLedgerRows(lotLedger), [20, 18, 45, 22, 14, 22, 22, 22, 14, 14, 14, 70]);
     return XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx', compression: true });
 };
 
